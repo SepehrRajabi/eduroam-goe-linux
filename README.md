@@ -5,6 +5,10 @@ A modified Go port of the eduroam CAT Linux installer for the University of Göt
 terminal UI built on [Bubble Tea](https://github.com/charmbracelet/bubbletea)
 and pluggable network management backends.
 
+> [!CAUTION]
+> This port is not endorsed by GÉANT, the University of Göttingen, GWDG or the
+> original authors.
+
 ## Reference implementation
 
 The main file this project is based on and checked against is the Python
@@ -80,9 +84,20 @@ go build -o eduroam-installer ./cmd/eduroam-installer
 ./eduroam-installer -s -u max@uni-goettingen.de -p 'secret'   # headless
 ```
 
-Flags: `--debug/-d`, `--username/-u`, `--password/-p`, `--silent/-s`,
-`--pfxfile`, `--backend <id>`, `--wpa_conf`, `--iwd_conf`, `--wired`
-(silent mode), `--list-backends`, `--about`, `--version`.
+| Flag | Description |
+|---|---|
+| `--debug`, `-d` | Write debug output (to `eduroam-installer-debug.log` in TUI mode) |
+| `--username`, `-u` | Set the username; use together with `--password` and `--silent` |
+| `--password`, `-p` | Set the password; use together with `--username` and `--silent` |
+| `--silent`, `-s` | Non-interactive installation (no TUI) |
+| `--pfxfile <path>` | Path to the user certificate file (EAP-TLS profiles) |
+| `--backend <id>` | Network backend to use: `networkmanager`, `iwd` or `wpa_supplicant` |
+| `--wpa_conf` | Same as `--backend wpa_supplicant` |
+| `--iwd_conf` | Same as `--backend iwd` |
+| `--wired` | Silent mode: also configure wired 802.1X (if supported) |
+| `--list-backends` | Probe and list backends, then exit |
+| `--about` | Show credits and licence information, then exit |
+| `--version` | Print the version, then exit |
 
 Prebuilt Linux binaries (amd64, arm64, 386, armv7) are attached to each
 [GitHub release](https://github.com/SepehrRajabi/eduroam-goe-linux/releases),
@@ -91,30 +106,6 @@ together with a `SHA256SUMS` file:
 ```sh
 sha256sum -c --ignore-missing SHA256SUMS
 tar xzf eduroam-installer_<tag>_linux_amd64.tar.gz
-```
-
-## CI and releases
-
-- **`.github/workflows/ci.yml`** runs on pushes to `main` and on pull
-  requests. It checks `gofmt` and `go mod tidy`, runs `go vet` and
-  `go test -race`, cross-builds the binary for every release architecture
-  with a smoke run (`--version`, `--about`, `--list-backends`), and runs
-  `govulncheck`.
-- **`.github/workflows/release.yml`** runs when a `v*` tag is pushed. It
-  repeats the tests and the vulnerability check, builds the binaries from
-  that tag (version set with `-X main.version=<tag>`), packages each one with
-  LICENSE, NOTICE and README, writes `SHA256SUMS`, generates the changelog
-  and publishes a GitHub release. Tags containing `-` (for example
-  `v1.0.0-rc1`) are marked as pre-releases.
-- **`scripts/changelog.sh [tag]`** prints the commits between the previous
-  tag and the given one as Markdown. The release uses it, and you can run it
-  locally to preview the notes.
-
-To cut a release:
-
-```sh
-git tag -a v0.1.0 -m "v0.1.0"
-git push origin v0.1.0
 ```
 
 ## Layout
