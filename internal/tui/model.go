@@ -155,6 +155,8 @@ type Model struct {
 	reveal bool
 	// hyperlinks enables OSC 8 terminal hyperlinks
 	hyperlinks bool
+	// compact is set while rendering a screen that does not fit the window
+	compact bool
 
 	spinner spinner.Model
 	creds   creds.Credentials
@@ -243,6 +245,75 @@ func (m *Model) applicable(s step) bool {
 		return false
 	}
 	return true
+}
+
+// previous returns the closest earlier step that applies. After a failed
+// installation that is the last step before installing.
+func (m *Model) previous() (step, bool) {
+	from := m.step
+	if from == stepFailed {
+		from = stepInstalling
+	}
+	for s := from - 1; s >= stepIntro; s-- {
+		if m.applicable(s) {
+			return s, true
+		}
+	}
+	return 0, false
+}
+
+// canGoBack reports whether the user can return to an earlier step.
+func (m *Model) canGoBack() bool {
+	switch m.step {
+	case stepIntro, stepInstalling, stepDone:
+		return false
+	}
+	if m.busy {
+		return false
+	}
+	_, ok := m.previous()
+	return ok
+}
+
+// back returns to the previous step, keeping the answers given so far.
+func (m *Model) back() tea.Cmd {
+	s, ok := m.previous()
+	if !ok {
+		return nil
+	}
+	if m.step == stepFailed {
+		m.outcome = Outcome{}
+	}
+	m.keepInputs()
+	m.opts.Log.Printf("back to step %d", s)
+	cmd := m.enter(s)
+	if s == stepWired {
+		m.yes = m.wired // show the earlier answer
+	}
+	return cmd
+}
+
+// keepInputs saves what was typed on the current screen without
+// validating it, so that it is still there when the user comes back.
+func (m *Model) keepInputs() {
+	if len(m.inputs) == 0 {
+		return
+	}
+	val := m.inputs[0].Value()
+	switch m.step {
+	case stepCreds:
+		m.creds.Username = strings.TrimSpace(m.inputs[fieldUser].Value())
+		m.creds.Password = ""
+		if pass := m.inputs[fieldPass].Value(); pass == m.inputs[fieldRepeat].Value() {
+			m.creds.Password = pass
+		}
+	case stepP12File:
+		m.opts.PFXFile = strings.TrimSpace(val)
+	case stepP12Pass:
+		m.creds.Password = val
+	case stepP12User:
+		m.creds.Username = strings.TrimSpace(val)
+	}
 }
 
 func (m *Model) advance() tea.Cmd {
@@ -476,6 +547,10 @@ func (m *Model) handleKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 		switch k.String() {
 		case "enter", "q", "esc":
 			return m, tea.Quit
+		case "shift+tab", "backspace":
+			if m.canGoBack() {
+				return m, m.back()
+			}
 		}
 		return m, nil
 	case stepInstalling:
@@ -486,6 +561,17 @@ func (m *Model) handleKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.confirmQuit = true
 		m.quitYes = false // default to the safe choice
 		return m, nil
+	}
+
+	// Back: shift+tab everywhere (in the credentials form only from the
+	// first field), and backspace on screens without a text input.
+	if m.canGoBack() {
+		switch {
+		case k.Type == tea.KeyShiftTab && (m.step != stepCreds || m.focus == 0):
+			return m, m.back()
+		case k.Type == tea.KeyBackspace && len(m.inputs) == 0:
+			return m, m.back()
+		}
 	}
 
 	if k.Type == tea.KeyCtrlR && (m.step == stepCreds || m.step == stepP12Pass) {
@@ -519,7 +605,7 @@ func (m *Model) handleKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 
 func (m *Model) handleYesNo(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 	switch strings.ToLower(k.String()) {
-	case "left", "right", "h", "l", "tab", "shift+tab":
+	case "left", "right", "h", "l", "tab":
 		m.yes = !m.yes
 		return m, nil
 	case "y", "j":

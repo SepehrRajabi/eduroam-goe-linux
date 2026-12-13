@@ -183,8 +183,10 @@ package in `cmd/eduroam-installer/main.go`. The TUI lists it automatically.
 Full-screen layout: a header with the step counter, a sidebar with progress
 and a summary of the choices made so far (hidden on terminals narrower than
 84 columns), the main panel, and a footer with the keys for the current
-screen. `ctrl+r` reveals password fields, `ctrl+l` switches the language
-and `esc` asks before quitting.
+screen. `shift+tab` goes back to the previous step (in the credentials
+form, from the first field; `backspace` also works on screens without a
+text field), keeping the answers given so far. `ctrl+r` reveals password
+fields, `ctrl+l` switches the language and `esc` asks before quitting.
 
 ### Languages
 

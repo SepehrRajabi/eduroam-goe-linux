@@ -15,6 +15,7 @@
 package tui
 
 import (
+	"regexp"
 	"strings"
 	"testing"
 
@@ -26,6 +27,8 @@ import (
 	"github.com/SepehrRajabi/eduroam-goe-linux/internal/store"
 )
 
+var footerHint = regexp.MustCompile(`ctrl\+l\s+English`)
+
 func TestLanguageSwitch(t *testing.T) {
 	m := New(Options{Profile: profile.Default, Store: &store.Store{Dir: t.TempDir() + "/x"},
 		Backend: wpasupplicant.Backend{}, Lang: i18n.DE})
@@ -33,17 +36,20 @@ func TestLanguageSwitch(t *testing.T) {
 	ctrlL := tea.KeyMsg{Type: tea.KeyCtrlL}
 
 	v := m.View()
-	for _, want := range []string{"Willkommen", "Universität Göttingen", "de:services:network_services:eduroam:start", "ctrl+l English"} {
+	for _, want := range []string{"Willkommen", "Universität Göttingen", "de:services:network_services:eduroam:start"} {
 		if !strings.Contains(v, want) {
 			t.Errorf("German intro is missing %q:\n%s", want, v)
 		}
+	}
+	if !footerHint.MatchString(v) || !strings.Contains(v, "English") {
+		t.Errorf("German footer should offer English:\n%s", v)
 	}
 	t.Log("\n" + v)
 
 	drive(m, ctrlL)
 	v = m.View()
 	if m.lang != i18n.EN || !strings.Contains(v, "Welcome") ||
-		!strings.Contains(v, "en:services:network_services:eduroam:start") || !strings.Contains(v, "ctrl+l Deutsch") {
+		!strings.Contains(v, "en:services:network_services:eduroam:start") || !regexp.MustCompile(`ctrl\+l\s+Deutsch`).MatchString(v) {
 		t.Fatalf("ctrl+l did not switch to English:\n%s", v)
 	}
 	// On an 80-column terminal (no sidebar) the URL still fits on one line.

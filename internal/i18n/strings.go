@@ -72,6 +72,7 @@ type Strings struct {
 	HelpSubmit     string
 	HelpWait       string
 	HelpExit       string
+	HelpBack       string
 	ShowPassword   string
 	HidePassword   string
 
@@ -116,11 +117,28 @@ type Strings struct {
 	StateAvailable   string
 	NoBackend        string
 	DoneTitle        string
+
+	// Screen subtitles and labels of the redesigned TUI.
+	WelcomeSubtitle     string // %s: profile name
+	EligibilitySubtitle string
+	TermsSubtitle       string
+	ExistingSubtitle    string
+	PlaintextSubtitle   string
+	WiredSubtitle       string
+	InstallingSubtitle  string
+	DoneSubtitle        string
+	FailedSubtitle      string
+	KeyInstitution      string
+	KeyHelp             string
+	KeySupport          string
+	HelpGuide           string
+	BasedOn             string
+	Details             string
 }
 
 var en = Strings{
 	Quit:              "Really quit?",
-	CredentialsPrompt: "Please enter your credentials:",
+	CredentialsPrompt: "Please enter your credentials.",
 	IncorrectPassword: "incorrect password",
 	PasswordsDiffer:   "passwords do not match",
 	EmptyField:        "one of the fields was empty",
@@ -172,6 +190,7 @@ var en = Strings{
 	HelpSubmit:     "submit",
 	HelpWait:       "please wait…",
 	HelpExit:       "exit",
+	HelpBack:       "back",
 	ShowPassword:   "show password",
 	HidePassword:   "hide password",
 
@@ -208,17 +227,33 @@ var en = Strings{
 	FailedTitle:      "Installation failed",
 	FailedHint:       "Run the installer with --debug for details, or contact %s.",
 	Detecting:        "Detecting network management backends…",
-	ChooseBackend:    "Choose how eduroam should be configured on this system:",
+	ChooseBackend:    "Choose how eduroam should be configured on this system.",
 	StateUnsupported: "unsupported",
 	StateUnavailable: "unavailable",
 	StateAvailable:   "available",
 	NoBackend:        "No usable backend found.",
 	DoneTitle:        "Done",
+
+	WelcomeSubtitle:     "This installer sets up eduroam on this computer for %s.",
+	EligibilitySubtitle: "Make sure this installer is meant for you.",
+	TermsSubtitle:       "Read and accept the terms of use.",
+	ExistingSubtitle:    "Files from a previous installation were found.",
+	PlaintextSubtitle:   "This backend stores your password in a file.",
+	WiredSubtitle:       "eduroam can also be used on wired connections.",
+	InstallingSubtitle:  "This only takes a few seconds.",
+	DoneSubtitle:        "Your eduroam configuration has been installed.",
+	FailedSubtitle:      "The configuration could not be installed.",
+	KeyInstitution:      "Institution",
+	KeyHelp:             "Help",
+	KeySupport:          "Support",
+	HelpGuide:           "eduroam guide",
+	BasedOn:             "Based on eduroam CAT by the GÉANT project.",
+	Details:             "DETAILS",
 }
 
 var de = Strings{
 	Quit:              "Wirklich beenden?",
-	CredentialsPrompt: "Bitte geben Sie Ihre Zugangsdaten ein:",
+	CredentialsPrompt: "Bitte geben Sie Ihre Zugangsdaten ein.",
 	IncorrectPassword: "falsches Passwort",
 	PasswordsDiffer:   "die Passwörter stimmen nicht überein",
 	EmptyField:        "eines der Felder ist leer",
@@ -270,6 +305,7 @@ var de = Strings{
 	HelpSubmit:     "absenden",
 	HelpWait:       "bitte warten…",
 	HelpExit:       "beenden",
+	HelpBack:       "zurück",
 	ShowPassword:   "Passwort zeigen",
 	HidePassword:   "Passwort verbergen",
 
@@ -306,10 +342,26 @@ var de = Strings{
 	FailedTitle:      "Installation fehlgeschlagen",
 	FailedHint:       "Starten Sie das Installationsprogramm mit --debug für Details, oder wenden Sie sich an %s.",
 	Detecting:        "Netzwerkverwaltungs-Backends werden erkannt…",
-	ChooseBackend:    "Wählen Sie, wie eduroam auf diesem System eingerichtet werden soll:",
+	ChooseBackend:    "Wählen Sie, wie eduroam auf diesem System eingerichtet werden soll.",
 	StateUnsupported: "nicht unterstützt",
 	StateUnavailable: "nicht verfügbar",
 	StateAvailable:   "verfügbar",
 	NoBackend:        "Kein nutzbares Backend gefunden.",
 	DoneTitle:        "Fertig",
+
+	WelcomeSubtitle:     "Dieses Programm richtet eduroam für %s auf diesem Computer ein.",
+	EligibilitySubtitle: "Prüfen Sie, ob dieses Installationsprogramm für Sie bestimmt ist.",
+	TermsSubtitle:       "Lesen und akzeptieren Sie die Nutzungsbedingungen.",
+	ExistingSubtitle:    "Dateien einer früheren Installation wurden gefunden.",
+	PlaintextSubtitle:   "Dieses Backend speichert Ihr Passwort in einer Datei.",
+	WiredSubtitle:       "eduroam kann auch für kabelgebundene Verbindungen genutzt werden.",
+	InstallingSubtitle:  "Das dauert nur wenige Sekunden.",
+	DoneSubtitle:        "Ihre eduroam-Konfiguration wurde installiert.",
+	FailedSubtitle:      "Die Konfiguration konnte nicht installiert werden.",
+	KeyInstitution:      "Einrichtung",
+	KeyHelp:             "Hilfe",
+	KeySupport:          "Support",
+	HelpGuide:           "eduroam-Anleitung",
+	BasedOn:             "Basiert auf eduroam CAT des GÉANT-Projekts.",
+	Details:             "DETAILS",
 }

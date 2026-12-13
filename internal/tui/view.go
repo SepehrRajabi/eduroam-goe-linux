@@ -31,6 +31,7 @@ const (
 	sidebarWidth   = 36 // including padding and border
 	minSidebarCols = 84 // below this terminal width the sidebar is hidden
 	maxTextWidth   = 72
+	maxInputWidth  = 48
 )
 
 // stage groups steps into the entries shown in the progress sidebar.
@@ -157,7 +158,15 @@ func (m *Model) View() string {
 	footer := m.footerView()
 	bodyH := max(m.height-lipgloss.Height(header)-lipgloss.Height(footer), 1)
 
-	panel := m.panel().Width(m.panelWidth()).Height(bodyH).MaxHeight(bodyH).Render(m.panelView())
+	// Render the panel; if it is too tall for the window, render it again
+	// in compact form (single-line inputs).
+	content := m.panelView()
+	if lipgloss.Height(content) > bodyH-m.panel().GetVerticalPadding() {
+		m.compact = true
+		content = m.panelView()
+		m.compact = false
+	}
+	panel := m.panel().Width(m.panelWidth()).Height(bodyH).MaxHeight(bodyH).Render(content)
 	body := panel
 	if m.showSidebar() {
 		side := sidebarStyle.
@@ -169,15 +178,23 @@ func (m *Model) View() string {
 	return lipgloss.JoinVertical(lipgloss.Left, header, body, footer)
 }
 
+// ---------------------------------------------------------------- header
+
 func (m *Model) headerView() string {
-	t := m.t()
-	left := headerTitleStyle.Render(" ◆ "+m.p.Title+" ") + headerDimStyle.Render(m.p.ProfileName.In(m.lang)+" ")
-	st, cur := m.visibleStages()
-	lang := strings.ToUpper(string(m.lang))
-	right := headerDimStyle.Render(fmt.Sprintf(" %s · "+t.StepOf+" ", lang, cur+1, len(st)))
-	if !m.showSidebar() {
-		right = headerDimStyle.Render(fmt.Sprintf(" %s · %s · %d/%d ", lang, st[cur].name(t), cur+1, len(st)))
+	left := headerTitleStyle.Render(" ◆ "+m.p.Title+" ") + headerDimStyle.Render(" "+m.p.ProfileName.In(m.lang)+" ")
+
+	// Language switcher: the active language is highlighted.
+	var langs []string
+	for _, l := range i18n.All {
+		code := strings.ToUpper(string(l))
+		if l == m.lang {
+			langs = append(langs, headerTitleStyle.Render(code))
+		} else {
+			langs = append(langs, headerDimStyle.Render(code))
+		}
 	}
+	right := headerDimStyle.Render(" ") + strings.Join(langs, headerDimStyle.Render(" · ")) + headerDimStyle.Render(" ")
+
 	gap := m.width - lipgloss.Width(left) - lipgloss.Width(right)
 	if gap < 0 {
 		return headerStyle.Width(m.width).MaxHeight(1).Render(left)
@@ -190,31 +207,69 @@ func (m *Model) headerView() string {
 func (m *Model) sidebarView(height int) string {
 	t := m.t()
 	inner := sidebarWidth - sidebarStyle.GetHorizontalFrameSize()
-	st, cur := m.visibleStages()
 
-	// Progress
-	steps := []string{sectionStyle.Render(t.Progress)}
+	support := strings.Join([]string{
+		ruleStyle.Render(strings.Repeat("─", inner)),
+		sectionStyle.Render(t.Support),
+		textStyle.Render(truncate(m.p.Email, inner)),
+		faintStyle.Render(truncate(t.CreditLine, inner)),
+	}, "\n")
+	summary := m.summaryView(inner)
+
+	// Use the connected stepper if there is room for it, else a compact one.
+	upper := m.stepperView(inner, true) + "\n\n" + summary
+	if lipgloss.Height(upper)+lipgloss.Height(support)+1 > height {
+		upper = m.stepperView(inner, false) + "\n\n" + summary
+	}
+	gap := height - lipgloss.Height(upper) - lipgloss.Height(support)
+	if gap < 1 { // not enough room: drop the support block
+		return upper
+	}
+	return upper + strings.Repeat("\n", gap) + support
+}
+
+// stepperView renders the progress as a vertical stepper. With connect,
+// the steps are joined by a line.
+func (m *Model) stepperView(inner int, connect bool) string {
+	t := m.t()
+	st, cur := m.visibleStages()
+	lines := []string{sectionStyle.Render(t.Progress)}
 	for i, s := range st {
-		var icon, name string
 		label := truncate(s.name(t), inner-2)
+		done := i < cur || m.step == stepDone
+		var icon, name string
 		switch {
-		case i < cur || m.step == stepDone:
+		case done:
 			icon, name = okStyle.Render("✓"), textStyle.Render(label)
 		case i == cur && m.step == stepFailed:
-			icon, name = errorStyle.Render("✗"), errorStyle.Render(label)
+			icon, name = errorStyle.Render("✗"), errorStyle.Bold(true).Render(label)
 		case i == cur:
-			icon, name = selectedStyle.Render("▸"), selectedStyle.Render(label)
+			icon, name = selectedStyle.Render("●"), selectedStyle.Render(label)
 		default:
-			icon, name = mutedStyle.Render("○"), mutedStyle.Render(label)
+			icon, name = faintStyle.Render("○"), mutedStyle.Render(label)
 		}
-		steps = append(steps, icon+" "+name)
+		if connect && i > 0 {
+			bar := faintStyle.Render("│")
+			if done || i == cur {
+				bar = okStyle.Render("│")
+				if !done {
+					bar = selectedStyle.Render("│")
+				}
+			}
+			lines = append(lines, bar)
+		}
+		lines = append(lines, icon+" "+name)
 	}
+	return strings.Join(lines, "\n")
+}
 
-	// Summary of the choices made so far, one aligned line per entry.
-	const keyW = 10
-	summary := []string{sectionStyle.Render(t.Summary)}
+// summaryView lists the choices made so far.
+func (m *Model) summaryView(inner int) string {
+	t := m.t()
+	const keyW = 11
+	lines := []string{sectionStyle.Render(t.Summary)}
 	kv := func(k, v string) {
-		summary = append(summary, mutedStyle.Width(keyW).Render(k)+textStyle.Render(truncate(v, inner-keyW)))
+		lines = append(lines, mutedStyle.Width(keyW).Render(truncate(k, keyW-1))+textStyle.Render(truncate(v, inner-keyW)))
 	}
 	kv(t.KeyNetwork, strings.Join(m.p.SSIDs, ", "))
 	kv(t.KeyMethod, m.p.EAPOuter+methodSuffix(m.p))
@@ -227,22 +282,7 @@ func (m *Model) sidebarView(height int) string {
 	if m.step > stepWired && m.wired {
 		kv(t.KeyWired, "802.1X")
 	}
-
-	upper := strings.Join(steps, "\n") + "\n\n" + strings.Join(summary, "\n")
-
-	// Support block, anchored to the bottom.
-	support := strings.Join([]string{
-		ruleStyle.Render(strings.Repeat("─", inner)),
-		sectionStyle.Render(t.Support),
-		textStyle.Render(truncate(m.p.Email, inner)),
-		lipgloss.NewStyle().Foreground(colFaint).Render(truncate(t.CreditLine, inner)),
-	}, "\n")
-
-	gap := height - lipgloss.Height(upper) - lipgloss.Height(support)
-	if gap < 1 { // not enough room: drop the support block
-		return upper
-	}
-	return upper + strings.Repeat("\n", gap) + support
+	return strings.Join(lines, "\n")
 }
 
 // truncate shortens s to at most w cells, adding an ellipsis.
@@ -272,13 +312,16 @@ func (m *Model) footerView() string {
 	var parts []string
 	bs := m.bindings()
 	if m.step != stepInstalling {
-		// Last, so it is the first to be cut off on narrow terminals.
+		// Last, so it is the first to be dropped on narrow terminals.
 		bs = append(bs, binding{"ctrl+l", m.lang.Next().Name()})
 	}
-	sep := helpSepStyle.Render("  ·  ")
+	const sep = "   "
 	room := m.width - footerStyle.GetHorizontalFrameSize()
 	for i, b := range bs {
-		part := helpKeyStyle.Render(b.key) + " " + helpDescStyle.Render(b.desc)
+		part := helpDescStyle.Render(b.desc)
+		if b.key != "" {
+			part = keycapStyle.Render(b.key) + " " + part
+		}
 		// Drop hints that do not fit whole (but always keep the first).
 		if i > 0 && lipgloss.Width(strings.Join(append(parts, part), sep)) > room {
 			break
@@ -292,10 +335,21 @@ func (m *Model) footerView() string {
 
 func (m *Model) bindings() []binding {
 	t := m.t()
-	quit := binding{"esc", t.HelpQuit}
 	if m.confirmQuit {
 		return []binding{{"←/→", t.HelpChoose}, {"enter", t.HelpConfirm}, {"esc", t.HelpStay}}
 	}
+	bs := m.stepBindings()
+	if m.canGoBack() {
+		// Insert "back" before the last hint (quit / exit).
+		last := len(bs) - 1
+		bs = append(bs[:last:last], binding{"shift+tab", t.HelpBack}, bs[last])
+	}
+	return bs
+}
+
+func (m *Model) stepBindings() []binding {
+	t := m.t()
+	quit := binding{"esc", t.HelpQuit}
 	switch m.step {
 	case stepIntro:
 		return []binding{{"enter", t.HelpContinue}, quit}
@@ -307,7 +361,7 @@ func (m *Model) bindings() []binding {
 		}
 		return []binding{{"↑/↓", t.HelpSelect}, {"enter", t.HelpUseBackend}, quit}
 	case stepCreds:
-		return []binding{{"tab/↑/↓", t.HelpMove}, {"enter", t.HelpNextSubmit}, {"ctrl+r", m.revealLabel()}, quit}
+		return []binding{{"tab", t.HelpMove}, {"enter", t.HelpNextSubmit}, {"ctrl+r", m.revealLabel()}, quit}
 	case stepP12Pass:
 		return []binding{{"enter", t.HelpSubmit}, {"ctrl+r", m.revealLabel()}, quit}
 	case stepP12File, stepP12User:
@@ -327,89 +381,62 @@ func (m *Model) revealLabel() string {
 	return m.t().ShowPassword
 }
 
-// ---------------------------------------------------------------- panel
+// ---------------------------------------------------------------- building blocks
 
-func (m *Model) titled(title, body string) string {
-	return headingStyle.Render(title) + "\n" +
-		ruleStyle.Render(strings.Repeat("─", min(lipgloss.Width(title)+2, m.textWidth()))) + "\n\n" + body
-}
-
-func (m *Model) panelView() string {
+// page renders a screen: a step counter, the title, a one-line subtitle
+// saying what the screen is for, and the body.
+func (m *Model) page(title, subtitle, body string) string {
 	t := m.t()
-	if m.confirmQuit {
-		box := calloutStyle.BorderForeground(colWarn).Width(m.calloutWidth(48)).Render(
-			warnStyle.Bold(true).Render(t.Quit) + "\n\n" +
-				mutedStyle.Render(t.QuitNoChanges) + "\n\n" +
-				m.buttons(m.quitYes, t.QuitButton, t.StayButton))
-		return m.titled(t.QuitTitle, box)
+	st, cur := m.visibleStages()
+	eyebrow := strings.ToUpper(fmt.Sprintf(t.StepOf, cur+1, len(st)))
+	if !m.showSidebar() {
+		eyebrow += " · " + strings.ToUpper(st[cur].name(t))
 	}
-
-	switch m.step {
-	case stepIntro:
-		return m.titled(t.StageWelcome, m.wrap(m.p.InitInfoText(m.lang))+"\n\n"+activeButtonStyle.Render(t.GetStarted))
-
-	case stepConfirm:
-		return m.question(t.StageEligibility, m.p.InitConfirmationText(m.lang), t.Continue)
-
-	case stepTerms:
-		return m.question(t.TermsTitle, m.p.TermsOfUse.In(m.lang), t.Continue)
-
-	case stepDirExists:
-		return m.question(t.ExistingConfig, fmt.Sprintf(t.CatDirExists, m.opts.Store.Dir), t.Continue)
-
-	case stepPlaintext:
-		warn := calloutStyle.BorderForeground(colWarn).Width(m.calloutWidth(m.textWidth())).
-			Render(badgeWarn.Render(t.Warning) + "\n\n" + t.PlaintextWarning)
-		return m.titled(m.chosen.Info().Name, warn+"\n\n"+boldStyle.Render(t.WriteFile)+"\n\n"+m.buttons(m.yes, t.Yes, t.No))
-
-	case stepWired:
-		return m.question(t.StageWired, t.Wired, "")
-
-	case stepBackend:
-		return m.backendView()
-
-	case stepCreds:
-		return m.credsView()
-
-	case stepP12File:
-		return m.titled(t.CertTitle,
-			m.wrap(fmt.Sprintf(t.SelectYour, t.P12Title))+"\n\n"+
-				m.field(t.CertFile, 0, t.TildeHint)+m.errLine())
-
-	case stepP12Pass:
-		s := m.wrap(t.CertProtected) + "\n\n" + m.field(t.ImportPassword, 0, "")
-		if m.busy {
-			s += "\n" + m.spinner.View() + " " + t.CheckingCert
-		}
-		return m.titled(t.CertPassTitle, s+m.errLine())
-
-	case stepP12User:
-		return m.titled(t.Username,
-			m.wrap(t.NoIdentity)+"\n\n"+
-				m.field(t.Username, 0, m.usernameHint())+m.usernameGuide()+m.errLine())
-
-	case stepInstalling:
-		name := "backend"
-		if m.chosen != nil {
-			name = m.chosen.Info().Name
-		}
-		return m.titled(t.Installing, m.spinner.View()+" "+fmt.Sprintf(t.Configuring, boldStyle.Render(name)))
-
-	case stepDone:
-		return m.doneView()
-
-	case stepFailed:
-		s := badgeError.Render("✗ "+t.Failed) + "\n\n" + errorStyle.Render(m.wrap(fmt.Sprint(m.outcome.Err))) +
-			"\n\n" + mutedStyle.Render(m.wrap(fmt.Sprintf(t.FailedHint, m.p.Email)))
-		return m.titled(t.FailedTitle, s)
+	var b strings.Builder
+	b.WriteString(eyebrowStyle.Render(truncate(eyebrow, m.panelInner())) + "\n")
+	b.WriteString(titleStyle.Render(title) + "\n")
+	if subtitle != "" {
+		b.WriteString(subtitleStyle.Render(m.wrap(subtitle)) + "\n")
 	}
-	return ""
+	b.WriteString("\n" + body)
+	return b.String()
 }
 
-// calloutWidth is the Width to give calloutStyle so that the box,
-// including its border, is at most want cells wide and fits the panel.
-func (m *Model) calloutWidth(want int) int {
-	return min(want, m.textWidth()) - calloutStyle.GetHorizontalBorderSize()
+// note renders text quoted from the institution profile, set off by an
+// accent bar.
+func (m *Model) note(text string) string {
+	w := m.textWidth() - noteStyle.GetHorizontalFrameSize()
+	return noteStyle.Render(textStyle.Render(wrapText(text, w, m.panelInner()-noteStyle.GetHorizontalFrameSize())))
+}
+
+// card renders key/value rows in a box.
+func (m *Model) card(rows [][2]string) string {
+	keyW := 0
+	for _, r := range rows {
+		keyW = max(keyW, lipgloss.Width(r[0]))
+	}
+	keyW += 2
+	valW := max(m.textWidth()-cardStyle.GetHorizontalFrameSize()-keyW, 8)
+	var lines []string
+	for _, r := range rows {
+		val := r[1]
+		if !strings.Contains(val, "\x1b]8;") { // do not wrap hyperlinks
+			val = textStyle.Render(wrapText(val, valW, valW))
+		}
+		key := mutedStyle.Width(keyW).Render(r[0])
+		lines = append(lines, lipgloss.JoinHorizontal(lipgloss.Top, key, val))
+	}
+	return cardStyle.Render(strings.Join(lines, "\n"))
+}
+
+// alert renders a coloured box with a badge and text.
+func (m *Model) alert(col lipgloss.TerminalColor, badge lipgloss.Style, label, text string, width int) string {
+	w := min(width, m.textWidth()) - alertStyle.GetHorizontalFrameSize()
+	body := badge.Render(label)
+	if text != "" {
+		body += "\n\n" + wrapText(text, w, w)
+	}
+	return alertStyle.BorderForeground(col).Width(w + alertStyle.GetHorizontalPadding()).Render(body)
 }
 
 func (m *Model) buttons(yes bool, yesLabel, noLabel string) string {
@@ -422,36 +449,50 @@ func (m *Model) buttons(yes bool, yesLabel, noLabel string) string {
 	return y.Render(yesLabel) + "  " + n.Render(noLabel)
 }
 
-func (m *Model) question(title, text, prompt string) string {
-	s := m.wrap(text) + "\n\n"
+// question renders an optional note, a prompt and yes/no buttons.
+func (m *Model) question(text, prompt string) string {
+	s := ""
+	if text != "" {
+		s = m.note(text) + "\n\n"
+	}
 	if prompt != "" {
 		s += boldStyle.Render(prompt) + "\n\n"
 	}
-	return m.titled(title, s+m.buttons(m.yes, m.t().Yes, m.t().No))
+	return s + m.buttons(m.yes, m.t().Yes, m.t().No)
 }
 
 func (m *Model) errLine() string {
 	if m.errMsg == nil {
 		return ""
 	}
-	return "\n" + errorStyle.Render(m.wrap("✗ "+m.errMsg(m.lang)))
+	return "\n" + errorStyle.Render(m.wrap("✗ "+m.errMsg(m.lang))) + "\n"
 }
 
-// field renders a labelled text input with a focus bar.
+// field renders a labelled, boxed text input. The box is highlighted when
+// the input has focus.
 func (m *Model) field(label string, idx int, hint string) string {
 	if idx >= len(m.inputs) {
 		return ""
 	}
-	bar, lab := ruleStyle.Render("│ "), mutedStyle.Render(label)
+	w := min(m.textWidth(), maxInputWidth)
+	box := inputStyle
+	lab, bar := mutedStyle.Render(label), ruleStyle.Render("│ ")
 	if idx == m.focus {
-		bar, lab = selectedStyle.Render("┃ "), selectedStyle.Render(label)
+		box = box.BorderForeground(colAccent)
+		lab, bar = selectedStyle.Render(label), selectedStyle.Render("┃ ")
 	}
-	s := lab + "\n" + bar + m.inputs[idx].View() + "\n"
+	in := m.inputs[idx]
+	var s string
+	if m.compact {
+		in.Width = max(w-3, 4)
+		s = lab + "\n" + bar + in.View() + "\n"
+	} else {
+		in.Width = max(w-box.GetHorizontalFrameSize()-1, 4)
+		s = lab + "\n" + box.Width(w-box.GetHorizontalBorderSize()).Render(in.View()) + "\n"
+	}
 	if hint != "" {
-		// Hints are indented under the input and wrapped like prose, so
-		// that URLs in them stay on one line where possible.
-		for _, line := range strings.Split(wrapText(hint, m.textWidth()-2, m.panelInner()-2), "\n") {
-			s += mutedStyle.Render("  "+line) + "\n"
+		for _, line := range strings.Split(wrapText(hint, m.textWidth()-1, m.panelInner()-1), "\n") {
+			s += mutedStyle.Render(" "+line) + "\n"
 		}
 	}
 	return s
@@ -472,16 +513,16 @@ func (m *Model) usernameGuide() string {
 	if u == "" {
 		return ""
 	}
-	label := m.t().UsernameGuide
-	if !m.hyperlinks {
-		// No OSC 8 support: show the URL itself so it can be copied.
-		var s string
-		for _, line := range strings.Split(wrapText(label+": "+u, m.textWidth()-2, m.panelInner()-2), "\n") {
-			s += mutedStyle.Render("  "+line) + "\n"
-		}
-		return s
+	return " " + m.link(m.t().UsernameGuide, u, m.textWidth()-1) + "\n"
+}
+
+// link renders label as a hyperlink to url, or, if the terminal does not
+// support hyperlinks, as "label: url" wrapped to width.
+func (m *Model) link(label, url string, width int) string {
+	if m.hyperlinks {
+		return hyperlink(url, linkStyle.Render(label)+mutedStyle.Render(" ↗"))
 	}
-	return "  " + hyperlink(u, linkStyle.Render(label)+mutedStyle.Render(" ↗")) + "\n"
+	return mutedStyle.Render(wrapText(label+": "+url, width, m.panelInner()))
 }
 
 // hyperlink wraps text in an OSC 8 terminal hyperlink to url.
@@ -502,58 +543,157 @@ func supportsHyperlinks(getenv func(string) string) bool {
 
 var termHyperlinks = supportsHyperlinks(os.Getenv)
 
+// ---------------------------------------------------------------- screens
+
+func (m *Model) panelView() string {
+	t := m.t()
+	if m.confirmQuit {
+		box := alertStyle.BorderForeground(colWarn).Render(
+			warnStyle.Bold(true).Render(t.Quit) + "\n\n" + m.buttons(m.quitYes, t.QuitButton, t.StayButton))
+		return m.page(t.QuitTitle, t.QuitNoChanges, box)
+	}
+
+	switch m.step {
+	case stepIntro:
+		return m.welcomeView()
+
+	case stepConfirm:
+		return m.page(t.StageEligibility, t.EligibilitySubtitle,
+			m.question(m.p.InitConfirmationText(m.lang), t.Continue))
+
+	case stepTerms:
+		return m.page(t.TermsTitle, t.TermsSubtitle, m.question(m.p.TermsOfUse.In(m.lang), t.Continue))
+
+	case stepDirExists:
+		return m.page(t.ExistingConfig, t.ExistingSubtitle,
+			m.question(fmt.Sprintf(t.CatDirExists, m.opts.Store.Dir), t.Continue))
+
+	case stepPlaintext:
+		warn := m.alert(colWarn, badgeWarn, t.Warning, t.PlaintextWarning, m.textWidth())
+		return m.page(m.chosen.Info().Name, t.PlaintextSubtitle,
+			warn+"\n\n"+boldStyle.Render(t.WriteFile)+"\n\n"+m.buttons(m.yes, t.Yes, t.No))
+
+	case stepWired:
+		return m.page(t.StageWired, t.WiredSubtitle, m.question(t.Wired, ""))
+
+	case stepBackend:
+		return m.backendView()
+
+	case stepCreds:
+		return m.credsView()
+
+	case stepP12File:
+		return m.page(t.CertTitle, fmt.Sprintf(t.SelectYour, t.P12Title),
+			m.field(t.CertFile, 0, t.TildeHint)+m.errLine())
+
+	case stepP12Pass:
+		s := m.field(t.ImportPassword, 0, "")
+		if m.busy {
+			s += "\n" + m.spinner.View() + " " + t.CheckingCert + "\n"
+		}
+		return m.page(t.CertPassTitle, t.CertProtected, s+m.errLine())
+
+	case stepP12User:
+		return m.page(t.Username, t.NoIdentity,
+			m.field(t.Username, 0, m.usernameHint())+m.usernameGuide()+m.errLine())
+
+	case stepInstalling:
+		name := "backend"
+		if m.chosen != nil {
+			name = m.chosen.Info().Name
+		}
+		return m.page(t.Installing, t.InstallingSubtitle,
+			m.spinner.View()+" "+fmt.Sprintf(t.Configuring, boldStyle.Render(name)))
+
+	case stepDone:
+		return m.doneView()
+
+	case stepFailed:
+		box := m.alert(colError, badgeError, "✗ "+t.Failed, fmt.Sprint(m.outcome.Err), m.textWidth())
+		return m.page(t.FailedTitle, t.FailedSubtitle,
+			box+"\n\n"+mutedStyle.Render(m.wrap(fmt.Sprintf(t.FailedHint, m.p.Email))))
+	}
+	return ""
+}
+
+func (m *Model) welcomeView() string {
+	t := m.t()
+	rows := [][2]string{
+		{t.KeyInstitution, m.p.InstName.In(m.lang)},
+		{t.KeyNetwork, strings.Join(m.p.SSIDs, ", ")},
+	}
+	// Without hyperlinks the URL is too long for the card, so it is shown
+	// below it on a line of its own.
+	help := ""
+	if u := m.p.URL.In(m.lang); u != "" {
+		if m.hyperlinks {
+			rows = append(rows, [2]string{t.KeyHelp, m.link(t.HelpGuide, u, 0)})
+		} else {
+			help = "\n" + m.link(t.HelpGuide, u, m.textWidth()) + "\n"
+		}
+	}
+	if m.p.Email != "" && !m.showSidebar() { // the sidebar already shows it
+		rows = append(rows, [2]string{t.KeySupport, m.p.Email})
+	}
+	body := m.card(rows) + "\n" + help + "\n" +
+		activeButtonStyle.Render(t.GetStarted) + "\n\n" +
+		faintStyle.Render(m.wrap(t.BasedOn))
+	return m.page(t.StageWelcome, fmt.Sprintf(t.WelcomeSubtitle, m.p.ProfileName.In(m.lang)), body)
+}
+
 func (m *Model) credsView() string {
 	t := m.t()
 	var s strings.Builder
-	s.WriteString(m.wrap(t.CredentialsPrompt) + "\n\n")
 	s.WriteString(m.field(t.Username, fieldUser, m.usernameHint()) + m.usernameGuide() + "\n")
 	s.WriteString(m.field(t.Password, fieldPass, "") + "\n")
 	s.WriteString(m.field(t.RepeatPassword, fieldRepeat, ""))
 	if m.passwordsMismatch() {
-		s.WriteString(warnStyle.Render("  ⚠ "+t.PasswordMismatch) + "\n")
+		s.WriteString(warnStyle.Render(" ⚠ "+t.PasswordMismatch) + "\n")
 	}
 	s.WriteString(m.errLine())
-	return m.titled(t.StageCredentials, s.String())
+	return m.page(t.StageCredentials, t.CredentialsPrompt, s.String())
 }
 
 func (m *Model) backendView() string {
 	t := m.t()
 	if m.probes == nil {
-		return m.titled(t.StageBackend, m.spinner.View()+" "+t.Detecting)
+		return m.page(t.StageBackend, t.ChooseBackend, m.spinner.View()+" "+t.Detecting)
 	}
 	var s strings.Builder
-	s.WriteString(m.wrap(t.ChooseBackend) + "\n\n")
 	anyUsable := false
-	indent := lipgloss.NewStyle().PaddingLeft(4).Width(m.textWidth())
+	w := m.textWidth()
+	indent := lipgloss.NewStyle().PaddingLeft(4)
 	for i, p := range m.probes {
 		info := p.Backend.Info()
+		selected := i == m.cursor && p.Usable()
 		var mark, name, state, detail string
 		switch {
 		case p.Unsupported != nil:
-			mark, name = mutedStyle.Render("⊘"), mutedStyle.Render(info.Name)
+			mark, name = faintStyle.Render("⊘"), mutedStyle.Render(info.Name)
 			state, detail = errorStyle.Render(t.StateUnsupported), p.Unsupported.Error()
 		case !p.Status.Available:
-			mark, name = mutedStyle.Render("⊘"), mutedStyle.Render(info.Name)
+			mark, name = faintStyle.Render("⊘"), mutedStyle.Render(info.Name)
 			state, detail = mutedStyle.Render(t.StateUnavailable), p.Status.Detail.In(m.lang)
 		default:
 			anyUsable = true
-			mark, name = "○", textStyle.Render(info.Name)
-			if i == m.cursor {
+			mark, name = mutedStyle.Render("○"), textStyle.Bold(true).Render(info.Name)
+			if selected {
 				mark, name = selectedStyle.Render("◉"), selectedStyle.Render(info.Name)
 			}
-			state, detail = okStyle.Render(t.StateAvailable), p.Status.Detail.In(m.lang)
+			state, detail = okStyle.Render("● "+t.StateAvailable), p.Status.Detail.In(m.lang)
 		}
-		cursor := "  "
-		if i == m.cursor && p.Usable() {
-			cursor = selectedStyle.Render("▌ ")
+		bar := "  "
+		if selected {
+			bar = selectedStyle.Render("▌ ")
 		}
-		line := cursor + mark + " " + name
-		pad := max(m.textWidth()-lipgloss.Width(line)-lipgloss.Width(state), 1)
+		line := bar + mark + " " + name
+		pad := max(w-lipgloss.Width(line)-lipgloss.Width(state), 1)
 		s.WriteString(line + strings.Repeat(" ", pad) + state + "\n")
-		s.WriteString(indent.Render(mutedStyle.Render(info.Description.In(m.lang))) + "\n")
+		desc := mutedStyle.Render(wrapText(info.Description.In(m.lang), w-4, w-4))
 		if detail != "" {
-			s.WriteString(indent.Render(lipgloss.NewStyle().Foreground(colFaint).Render(detail)) + "\n")
+			desc += "\n" + faintStyle.Render(wrapText(detail, w-4, w-4))
 		}
+		s.WriteString(indent.Render(desc) + "\n")
 		if i < len(m.probes)-1 {
 			s.WriteString("\n")
 		}
@@ -561,14 +701,11 @@ func (m *Model) backendView() string {
 	if !anyUsable {
 		s.WriteString("\n" + errorStyle.Render(t.NoBackend))
 	}
-	return m.titled(t.StageBackend, strings.TrimRight(s.String(), "\n"))
+	return m.page(t.StageBackend, t.ChooseBackend, strings.TrimRight(s.String(), "\n"))
 }
 
 func (m *Model) doneView() string {
 	t := m.t()
-	var s strings.Builder
-	s.WriteString(badgeOK.Render("✓ "+strings.ToUpper(t.InstallFinished)) + "\n\n")
-
 	var rows [][2]string
 	if m.chosen != nil {
 		rows = append(rows, [2]string{t.KeyBackend, m.chosen.Info().Name})
@@ -580,14 +717,19 @@ func (m *Model) doneView() string {
 	if m.wired {
 		rows = append(rows, [2]string{t.KeyWired, t.WiredDone})
 	}
-	for _, r := range rows {
-		s.WriteString(mutedStyle.Width(12).Render(r[0]) + textStyle.Render(r[1]) + "\n")
-	}
+	var s strings.Builder
+	s.WriteString(badgeOK.Render("✓ "+strings.ToUpper(t.InstallFinished)) + "\n\n")
+	s.WriteString(m.card(rows))
 	if m.outcome.Result != nil && len(m.outcome.Result.Notes) > 0 {
-		s.WriteString("\n")
+		s.WriteString("\n\n" + sectionStyle.Render(t.Details) + "\n")
+		w := m.textWidth() - 2
 		for _, n := range m.outcome.Result.Notes {
-			s.WriteString(m.wrap("• "+n.In(m.lang)) + "\n")
+			lines := strings.Split(wrapText(n.In(m.lang), w, m.panelInner()-2), "\n")
+			s.WriteString(okStyle.Render("✓ ") + mutedStyle.Render(lines[0]) + "\n")
+			for _, l := range lines[1:] {
+				s.WriteString("  " + mutedStyle.Render(l) + "\n")
+			}
 		}
 	}
-	return m.titled(t.DoneTitle, strings.TrimRight(s.String(), "\n"))
+	return m.page(t.DoneTitle, t.DoneSubtitle, strings.TrimRight(s.String(), "\n"))
 }
