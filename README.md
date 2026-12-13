@@ -9,6 +9,20 @@ and pluggable network management backends.
 > This port is not endorsed by GÉANT, the University of Göttingen, GWDG or the
 > original authors.
 
+## Contents
+
+- [Reference implementation](#reference-implementation)
+- [Design decisions](#design-decisions)
+  - [No desktop-environment detection, no GUI dialog fallbacks](#no-desktop-environment-detection-no-gui-dialog-fallbacks)
+  - [No dbus-python (or any other Python module)](#no-dbus-python-or-any-other-python-module)
+- [Build & run](#build--run)
+  - [CA certificate](#ca-certificate)
+- [Layout](#layout)
+- [Adding a backend](#adding-a-backend)
+- [TUI](#tui)
+- [Credits](#credits)
+- [License](#license)
+
 ## Reference implementation
 
 The main file this project is based on and checked against is the Python
