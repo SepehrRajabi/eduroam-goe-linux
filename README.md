@@ -20,6 +20,7 @@ and pluggable network management backends.
 - [Layout](#layout)
 - [Adding a backend](#adding-a-backend)
 - [TUI](#tui)
+  - [Languages](#languages)
 - [Credits](#credits)
 - [License](#license)
 
@@ -112,6 +113,7 @@ go build -o eduroam-installer ./cmd/eduroam-installer
 | `--ca-file <path>` | Trust the CA certificate(s) in this PEM file instead of the built-in GWDG eduroam CA |
 | `--check-ca` | Compare the CA in use with the one GWDG publishes, then exit (exit status 1 if they differ) |
 | `--list-backends` | Probe and list backends, then exit |
+| `--lang <code>`, `-l` | Interface language: `en` or `de` (default: from the locale, see [Languages](#languages)) |
 | `--about` | Show credits and licence information, then exit |
 | `--version`, `-v` | Print the version, then exit |
 | `--help`, `-h` | Show the help, then exit |
@@ -158,6 +160,7 @@ tar xzf eduroam-installer_<tag>_linux_amd64.tar.gz
 | `cmd/eduroam-installer` | CLI (Cobra), silent mode, CA check, starts the TUI |
 | `internal/profile` | Institution config (`Config`) and messages; CA embedded from `ca.pem` |
 | `internal/cacert` | CA parsing, validation, comparison and download (`--ca-file`, `--check-ca`) |
+| `internal/i18n` | Interface languages (English, German) and message catalogues |
 | `internal/creds` | Username/password validation, PKCS#12 identity extraction |
 | `internal/store` | `$XDG_CONFIG_HOME/cat_installer` (CA, `user.p12`, generated files) |
 | `internal/backend` | `Backend` interface + registry |
@@ -180,7 +183,24 @@ package in `cmd/eduroam-installer/main.go`. The TUI lists it automatically.
 Full-screen layout: a header with the step counter, a sidebar with progress
 and a summary of the choices made so far (hidden on terminals narrower than
 84 columns), the main panel, and a footer with the keys for the current
-screen. `ctrl+r` reveals password fields and `esc` asks before quitting.
+screen. `ctrl+r` reveals password fields, `ctrl+l` switches the language
+and `esc` asks before quitting.
+
+### Languages
+
+The interface is available in **English** and **German**. The language is
+picked from the locale (`LC_ALL`, `LC_MESSAGES`, then `LANG`, so for example
+`LANG=de_DE.UTF-8` selects German) and falls back to English. Use
+`--lang en` or `--lang de` to override it, and press `ctrl+l` at any step of
+the TUI to switch. The welcome screen links to the matching GWDG eduroam
+page:
+[English](https://docs.gwdg.de/doku.php?id=en:services:network_services:eduroam:start) /
+[German](https://docs.gwdg.de/doku.php?id=de:services:network_services:eduroam:start).
+
+The messages live in `internal/i18n`. To add a language, add a catalogue
+there and translations to the profile texts in `internal/profile`; a test
+checks that every catalogue is complete. Error details from the system
+(D-Bus, file system) and `--help` stay in English.
 
 ## Credits
 

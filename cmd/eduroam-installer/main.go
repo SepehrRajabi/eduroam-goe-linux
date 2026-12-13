@@ -37,6 +37,7 @@ import (
 	_ "github.com/SepehrRajabi/eduroam-goe-linux/internal/backend/wpasupplicant"
 	"github.com/SepehrRajabi/eduroam-goe-linux/internal/cacert"
 	"github.com/SepehrRajabi/eduroam-goe-linux/internal/creds"
+	"github.com/SepehrRajabi/eduroam-goe-linux/internal/i18n"
 	"github.com/SepehrRajabi/eduroam-goe-linux/internal/profile"
 	"github.com/SepehrRajabi/eduroam-goe-linux/internal/store"
 	"github.com/SepehrRajabi/eduroam-goe-linux/internal/sysinfo"
@@ -57,6 +58,9 @@ type options struct {
 	about     bool
 	caFile    string
 	checkCA   bool
+	langFlag  string
+	// lang is the resolved interface language (--lang, else the locale).
+	lang i18n.Lang
 }
 
 // version is set at release build time via
@@ -115,6 +119,15 @@ non-interactive installation.`,
 				fmt.Fprintf(cmd.OutOrStdout(), "Version: %s\n\n%s", version, aboutText)
 				return nil
 			}
+			if o.langFlag != "" {
+				l, err := i18n.Parse(o.langFlag)
+				if err != nil {
+					return fmt.Errorf("--lang: %w", err)
+				}
+				o.lang = l
+			} else {
+				o.lang = i18n.Detect()
+			}
 			switch {
 			case o.wpaConf:
 				o.backendID = "wpa_supplicant"
@@ -143,6 +156,7 @@ non-interactive installation.`,
 	f.BoolVar(&o.checkCA, "check-ca", false, "compare the CA in use with the one GWDG publishes, then exit (exit status 1 if they differ)")
 	f.BoolVar(&o.list, "list-backends", false, "probe and list backends, then exit")
 	f.BoolVarP(&o.debug, "debug", "d", false, "write debug output (to eduroam-installer-debug.log in TUI mode)")
+	f.StringVarP(&o.langFlag, "lang", "l", "", "interface language: en or de (default: from LC_ALL/LC_MESSAGES/LANG; ctrl+l switches it in the TUI)")
 	f.BoolVar(&o.about, "about", false, "show credits and licence information, then exit")
 
 	cmd.MarkFlagsMutuallyExclusive("backend", "wpa_conf", "iwd_conf")
@@ -184,7 +198,7 @@ func run(ctx context.Context, stdout io.Writer, o options) error {
 	}
 
 	if o.list {
-		return listBackends(ctx, p)
+		return listBackends(ctx, p, o.lang)
 	}
 
 	var forced backend.Backend
@@ -224,6 +238,7 @@ func run(ctx context.Context, stdout io.Writer, o options) error {
 		PFXFile:  o.pfxFile,
 		Backend:  forced,
 		Log:      logger,
+		Lang:     o.lang,
 	})
 	if _, err := tea.NewProgram(m, tea.WithAltScreen()).Run(); err != nil {
 		return err
@@ -235,17 +250,17 @@ func run(ctx context.Context, stdout io.Writer, o options) error {
 	case out.Err != nil:
 		return out.Err
 	case out.Installed:
-		fmt.Println(profile.MsgInstallFinished)
+		fmt.Println(i18n.Get(out.Lang).InstallFinished)
 		if out.Result != nil {
 			for _, n := range out.Result.Notes {
-				fmt.Println("  " + n)
+				fmt.Println("  " + n.In(out.Lang))
 			}
 		}
 	}
 	return nil
 }
 
-func listBackends(ctx context.Context, p *profile.Profile) error {
+func listBackends(ctx context.Context, p *profile.Profile, lang i18n.Lang) error {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	for _, pr := range backend.ProbeAll(ctx, p) {
@@ -257,7 +272,7 @@ func listBackends(ctx context.Context, p *profile.Profile) error {
 			state = "unavailable"
 		}
 		info := pr.Backend.Info()
-		fmt.Printf("%-16s %-12s %s\n", info.ID, state, pr.Status.Detail)
+		fmt.Printf("%-16s %-12s %s\n", info.ID, state, pr.Status.Detail.In(lang))
 	}
 	return nil
 }
@@ -271,7 +286,7 @@ func runSilent(ctx context.Context, o options, p *profile.Profile, st *store.Sto
 	if b == nil {
 		probes := backend.ProbeAll(ctx, p)
 		for _, pr := range probes {
-			logger.Printf("backend %s: available=%v %s", pr.Backend.Info().ID, pr.Status.Available, pr.Status.Detail)
+			logger.Printf("backend %s: available=%v %s", pr.Backend.Info().ID, pr.Status.Available, pr.Status.Detail.In(i18n.EN))
 		}
 		var ok bool
 		if b, ok = backend.FirstUsable(probes); !ok {
@@ -287,6 +302,10 @@ func runSilent(ctx context.Context, o options, p *profile.Profile, st *store.Sto
 			return errors.New("--silent requires --username and --password")
 		}
 		if err := creds.ValidateUsername(p, c.Username); err != nil {
+			var ve *creds.ValidationError
+			if errors.As(err, &ve) {
+				return errors.New(ve.Message(o.lang))
+			}
 			return err
 		}
 	case p.UsesCertificate():
@@ -299,7 +318,7 @@ func runSilent(ctx context.Context, o options, p *profile.Profile, st *store.Sto
 			}
 			c.P12, err = os.ReadFile(o.pfxFile)
 			if err != nil {
-				err = fmt.Errorf("%s: %w", profile.MsgUserCertMissing, err)
+				err = fmt.Errorf("%s: %w", i18n.Get(o.lang).UserCertMissing, err)
 			}
 		}
 		if err != nil {
@@ -324,9 +343,9 @@ func runSilent(ctx context.Context, o options, p *profile.Profile, st *store.Sto
 	if err != nil {
 		return err
 	}
-	fmt.Println(profile.MsgInstallFinished)
+	fmt.Println(i18n.Get(o.lang).InstallFinished)
 	for _, n := range res.Notes {
-		fmt.Println("  " + n)
+		fmt.Println("  " + n.In(o.lang))
 	}
 	return nil
 }

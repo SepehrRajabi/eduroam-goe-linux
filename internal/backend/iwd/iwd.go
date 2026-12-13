@@ -27,6 +27,7 @@ import (
 	"strings"
 
 	"github.com/SepehrRajabi/eduroam-goe-linux/internal/backend"
+	"github.com/SepehrRajabi/eduroam-goe-linux/internal/i18n"
 	"github.com/SepehrRajabi/eduroam-goe-linux/internal/profile"
 )
 
@@ -41,9 +42,12 @@ func init() { backend.Register(Backend{}) }
 // Info implements backend.Backend.
 func (Backend) Info() backend.Info {
 	return backend.Info{
-		ID:               "iwd",
-		Name:             "iwd",
-		Description:      "Write provisioning files to " + StateDir,
+		ID:   "iwd",
+		Name: "iwd",
+		Description: i18n.Text{
+			i18n.EN: "Write provisioning files to " + StateDir,
+			i18n.DE: "Provisionierungsdateien nach " + StateDir + " schreiben",
+		},
 		Priority:         20,
 		PlaintextSecrets: true,
 	}
@@ -52,12 +56,15 @@ func (Backend) Info() backend.Info {
 // Probe implements backend.Backend.
 func (Backend) Probe(context.Context) backend.Status {
 	if fi, err := os.Stat(StateDir); err == nil && fi.IsDir() {
-		return backend.Status{Available: true, Detail: StateDir + " found"}
+		return backend.Status{Available: true, Detail: i18n.Text{i18n.EN: StateDir + " found", i18n.DE: StateDir + " gefunden"}}
 	}
 	if _, err := exec.LookPath("iwctl"); err == nil {
-		return backend.Status{Available: true, Detail: "iwctl found"}
+		return backend.Status{Available: true, Detail: i18n.Text{i18n.EN: "iwctl found", i18n.DE: "iwctl gefunden"}}
 	}
-	return backend.Status{Detail: "iwd does not seem to be installed"}
+	return backend.Status{Detail: i18n.Text{
+		i18n.EN: "iwd does not seem to be installed",
+		i18n.DE: "iwd scheint nicht installiert zu sein",
+	}}
 }
 
 // Supports implements backend.Backend.
@@ -87,11 +94,20 @@ func (b Backend) Install(ctx context.Context, req backend.Request) (*backend.Res
 				return nil, errors.Join(err, lerr)
 			}
 			res.Notes = append(res.Notes,
-				fmt.Sprintf("Could not write %s (%v).", target, err),
-				fmt.Sprintf("The configuration was saved to %s - copy it to %s as root.", local, StateDir))
+				i18n.Sprintf(i18n.Text{
+					i18n.EN: "Could not write %s (%v).",
+					i18n.DE: "%s konnte nicht geschrieben werden (%v).",
+				}, target, err),
+				i18n.Sprintf(i18n.Text{
+					i18n.EN: "The configuration was saved to %s - copy it to %s as root.",
+					i18n.DE: "Die Konfiguration wurde in %s gespeichert – kopieren Sie sie als root nach %s.",
+				}, local, StateDir))
 			continue
 		}
-		res.Notes = append(res.Notes, "Wrote "+target)
+		res.Notes = append(res.Notes, i18n.Sprintf(i18n.Text{
+			i18n.EN: "Wrote %s",
+			i18n.DE: "%s geschrieben",
+		}, target))
 	}
 	return res, nil
 }

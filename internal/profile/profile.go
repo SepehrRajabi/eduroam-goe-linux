@@ -21,6 +21,8 @@ import (
 	_ "embed"
 	"fmt"
 	"strings"
+
+	"github.com/SepehrRajabi/eduroam-goe-linux/internal/i18n"
 )
 
 // EAP outer methods.
@@ -37,11 +39,15 @@ const InnerSilverBullet = "SILVERBULLET"
 
 // Profile describes one eduroam CAT profile.
 type Profile struct {
-	InstName    string
-	ProfileName string
-	URL         string
-	Email       string
-	Title       string
+	InstName    i18n.Text
+	ProfileName i18n.Text
+	// URL is the institution's eduroam help page.
+	URL i18n.Text
+	// UsernameHelp, when set, is a page explaining the expected username
+	// format; it is shown next to the username field.
+	UsernameHelp i18n.Text
+	Email        string
+	Title        string
 
 	// Servers are the RADIUS server names in "DNS:host" form.
 	Servers []string
@@ -65,9 +71,11 @@ type Profile struct {
 	// CA certificate(s). It is only used to check for CA updates.
 	CAURL string
 
-	InitInfo         string
-	InitConfirmation string
-	TermsOfUse       string
+	// InitInfo and InitConfirmation use Python-style placeholders:
+	// {0} institution name, {1} e-mail / profile name, {2} URL.
+	InitInfo         i18n.Text
+	InitConfirmation i18n.Text
+	TermsOfUse       i18n.Text
 	// Wired, when non-empty, enables the "also configure wired" question.
 	Wired string
 
@@ -101,14 +109,15 @@ func (p *Profile) OuterIdentity(username string) string {
 	return username
 }
 
-// InitInfoText renders the introductory text.
-func (p *Profile) InitInfoText() string {
-	return fmtPositional(p.InitInfo, p.InstName, p.Email, p.URL)
+// InitInfoText renders the introductory text in language l.
+func (p *Profile) InitInfoText(l i18n.Lang) string {
+	return fmtPositional(p.InitInfo.In(l), p.InstName.In(l), p.Email, p.URL.In(l))
 }
 
-// InitConfirmationText renders the membership confirmation text.
-func (p *Profile) InitConfirmationText() string {
-	return fmtPositional(p.InitConfirmation, p.InstName, p.ProfileName)
+// InitConfirmationText renders the membership confirmation text in
+// language l.
+func (p *Profile) InitConfirmationText(l i18n.Lang) string {
+	return fmtPositional(p.InitConfirmation.In(l), p.InstName.In(l), p.ProfileName.In(l))
 }
 
 // CACertificates splits the CA bundle into individual PEM blocks.
@@ -150,17 +159,37 @@ var goettingenCA string
 
 // Goettingen is the profile for University of Göttingen.
 var Goettingen = Profile{
-	InstName:    "University Goettingen",
-	ProfileName: "University of Göttingen",
-	URL:         "https://wiki.student.uni-goettingen.de/support/wlan",
+	InstName: i18n.Text{
+		i18n.EN: "University Goettingen",
+		i18n.DE: "Universität Göttingen",
+	},
+	ProfileName: i18n.Text{
+		i18n.EN: "University of Göttingen",
+		i18n.DE: "Universität Göttingen",
+	},
+	URL: i18n.Text{
+		i18n.EN: "https://docs.gwdg.de/doku.php?id=en:services:network_services:eduroam:start",
+		i18n.DE: "https://docs.gwdg.de/doku.php?id=de:services:network_services:eduroam:start",
+	},
+	UsernameHelp: i18n.Text{
+		i18n.EN: "https://docs.gwdg.de/doku.php?id=en:services:network_services:eduroam:start#username",
+		i18n.DE: "https://docs.gwdg.de/doku.php?id=de:services:network_services:eduroam:start#login_anmeldename",
+	},
 	Email:       "campussupport@uni-goettingen.de",
 	Title:       "eduroam CAT",
 	ServerMatch: "eduroam.gwdg.de",
 	EAPOuter:    EAPPEAP,
 	EAPInner:    "MSCHAPV2",
-	InitInfo: "This installer has been prepared for {0}\n\nMore information and comments:\n\n" +
-		"EMAIL: {1}\nWWW: {2}\n\nInstaller created with software from the GEANT project.",
-	InitConfirmation:  "This installer will only work properly if you are a member of {0} and the user group: {1}.",
+	InitInfo: i18n.Text{
+		i18n.EN: "This installer has been prepared for {0}\n\nMore information and comments:\n\n" +
+			"EMAIL: {1}\nWWW: {2}\n\nInstaller created with software from the GEANT project.",
+		i18n.DE: "Dieses Installationsprogramm wurde für {0} erstellt.\n\nWeitere Informationen und Kommentare:\n\n" +
+			"E-MAIL: {1}\nWWW: {2}\n\nInstallationsprogramm erstellt mit Software des GÉANT-Projekts.",
+	},
+	InitConfirmation: i18n.Text{
+		i18n.EN: "This installer will only work properly if you are a member of {0} and the user group: {1}.",
+		i18n.DE: "Dieses Installationsprogramm funktioniert nur, wenn Sie Mitglied von {0} und der Benutzergruppe {1} sind.",
+	},
 	UserRealm:         "uni-goettingen.de",
 	SSIDs:             []string{"eduroam"},
 	Servers:           []string{"DNS:eduroam.gwdg.de"},

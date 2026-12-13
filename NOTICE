@@ -22,6 +22,8 @@ The Original Work has been modified by Sepehr Rajabi (2026):
   * Python runtime dependencies dropped: dbus-python replaced by the pure-Go
     godbus/dbus, and the cryptography / pyOpenSSL modules replaced by the
     pure-Go go-pkcs12 (the openssl CLI is only an optional fallback);
+  * German translation of the user interface, switchable at runtime, and
+    the support link changed to the GWDG eduroam documentation;
   * assorted fixes (NetworkManager version detection, iwd file handling,
     wpa_supplicant EAP-TLS key path, quoting of configuration values).
 

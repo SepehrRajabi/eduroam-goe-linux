@@ -15,8 +15,11 @@
 package creds
 
 import (
+	"errors"
+	"strings"
 	"testing"
 
+	"github.com/SepehrRajabi/eduroam-goe-linux/internal/i18n"
 	"github.com/SepehrRajabi/eduroam-goe-linux/internal/profile"
 )
 
@@ -60,5 +63,20 @@ func TestValidatePasswords(t *testing.T) {
 	}
 	if ValidatePasswords("", "") == nil {
 		t.Error("empty passwords accepted")
+	}
+}
+
+func TestValidationMessages(t *testing.T) {
+	p := &profile.Profile{VerifyUserRealmInput: true, HintUserInput: true, UserRealm: "uni-goettingen.de"}
+	err := ValidateUsername(p, "max@example.org")
+	var ve *ValidationError
+	if !errors.As(err, &ve) || ve.Problem != WrongRealm {
+		t.Fatalf("err = %v, want WrongRealm", err)
+	}
+	if got := ve.Message(i18n.DE); !strings.Contains(got, "xxx@uni-goettingen.de") || !strings.HasPrefix(got, "Fehler") {
+		t.Errorf("German message = %q", got)
+	}
+	if err.Error() != ve.Message(i18n.EN) {
+		t.Error("Error() should be the English message")
 	}
 }

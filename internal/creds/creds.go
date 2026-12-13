@@ -17,10 +17,10 @@
 package creds
 
 import (
-	"errors"
 	"fmt"
 	"strings"
 
+	"github.com/SepehrRajabi/eduroam-goe-linux/internal/i18n"
 	"github.com/SepehrRajabi/eduroam-goe-linux/internal/profile"
 )
 
@@ -34,10 +34,48 @@ type Credentials struct {
 	P12 []byte
 }
 
+// Problem identifies why credentials were rejected.
+type Problem int
+
+// Validation problems.
+const (
+	WrongUsernameFormat Problem = iota
+	WrongRealm
+	WrongRealmSuffix
+	EmptyField
+	PasswordsDiffer
+)
+
+// ValidationError is returned by ValidateUsername and ValidatePasswords.
+// Use Message to show it in the user's language.
+type ValidationError struct {
+	Problem Problem
+	Realm   string // for WrongRealm and WrongRealmSuffix
+}
+
+// Message returns the error text in language l.
+func (e *ValidationError) Message(l i18n.Lang) string {
+	t := i18n.Get(l)
+	switch e.Problem {
+	case WrongRealm:
+		return fmt.Sprintf(t.WrongRealm, e.Realm)
+	case WrongRealmSuffix:
+		return fmt.Sprintf(t.WrongRealmSuffix, e.Realm)
+	case EmptyField:
+		return t.EmptyField
+	case PasswordsDiffer:
+		return t.PasswordsDiffer
+	default:
+		return t.WrongUsernameFormat
+	}
+}
+
+func (e *ValidationError) Error() string { return e.Message(i18n.Default) }
+
 // ValidateUsername mirrors InstallerData.__validate_user_name from the
 // Python installer. It returns a user-presentable error on failure.
 func ValidateUsername(p *profile.Profile, username string) error {
-	wrongFormat := errors.New(profile.MsgWrongUsernameFormat)
+	wrongFormat := &ValidationError{Problem: WrongUsernameFormat}
 	pos := strings.IndexByte(username, '@')
 
 	// Trailing '@' (this also rejects the empty string, as in the original).
@@ -61,12 +99,12 @@ func ValidateUsername(p *profile.Profile, username string) error {
 			if realm == p.UserRealm {
 				return nil
 			}
-			return fmt.Errorf(profile.MsgWrongRealm, p.UserRealm)
+			return &ValidationError{Problem: WrongRealm, Realm: p.UserRealm}
 		}
 		if strings.HasSuffix(realm, p.UserRealm) {
 			return nil
 		}
-		return fmt.Errorf(profile.MsgWrongRealmSuffix, p.UserRealm)
+		return &ValidationError{Problem: WrongRealmSuffix, Realm: p.UserRealm}
 	}
 	if strings.Contains(realm, "@") {
 		return wrongFormat
@@ -80,10 +118,10 @@ func ValidateUsername(p *profile.Profile, username string) error {
 // ValidatePasswords checks that a password was entered and confirmed.
 func ValidatePasswords(password, repeat string) error {
 	if password == "" || repeat == "" {
-		return errors.New(profile.MsgEmptyField)
+		return &ValidationError{Problem: EmptyField}
 	}
 	if password != repeat {
-		return errors.New(profile.MsgPasswordsDiffer)
+		return &ValidationError{Problem: PasswordsDiffer}
 	}
 	return nil
 }

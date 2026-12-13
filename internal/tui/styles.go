@@ -49,6 +49,7 @@ var (
 	selectedStyle = lipgloss.NewStyle().Foreground(colAccent).Bold(true)
 	boldStyle     = lipgloss.NewStyle().Bold(true)
 	sectionStyle  = lipgloss.NewStyle().Foreground(colMuted).Bold(true)
+	linkStyle     = lipgloss.NewStyle().Foreground(colAccent).Underline(true)
 
 	// Help footer
 	helpKeyStyle  = lipgloss.NewStyle().Foreground(colText).Bold(true)

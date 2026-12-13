@@ -107,7 +107,7 @@ func TestFlowWPA(t *testing.T) {
 	drive(m, key("tab"))
 	typeText(m, "pw")
 	drive(m, key("enter"))
-	if m.errMsg == "" || m.step != stepCreds {
+	if m.errMsg == nil || m.step != stepCreds {
 		t.Fatalf("expected username error")
 	}
 	t.Log("\n" + m.View())

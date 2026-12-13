@@ -23,6 +23,7 @@ import (
 	"strings"
 
 	"github.com/SepehrRajabi/eduroam-goe-linux/internal/backend"
+	"github.com/SepehrRajabi/eduroam-goe-linux/internal/i18n"
 	"github.com/SepehrRajabi/eduroam-goe-linux/internal/profile"
 	"github.com/SepehrRajabi/eduroam-goe-linux/internal/store"
 )
@@ -38,9 +39,12 @@ func init() { backend.Register(Backend{}) }
 // Info implements backend.Backend.
 func (Backend) Info() backend.Info {
 	return backend.Info{
-		ID:               "wpa_supplicant",
-		Name:             "wpa_supplicant",
-		Description:      "Generate a wpa_supplicant configuration file",
+		ID:   "wpa_supplicant",
+		Name: "wpa_supplicant",
+		Description: i18n.Text{
+			i18n.EN: "Generate a wpa_supplicant configuration file",
+			i18n.DE: "Eine wpa_supplicant-Konfigurationsdatei erzeugen",
+		},
 		Priority:         30,
 		PlaintextSecrets: true,
 	}
@@ -50,9 +54,12 @@ func (Backend) Info() backend.Info {
 // detail notes whether wpa_supplicant is installed.
 func (Backend) Probe(context.Context) backend.Status {
 	if _, err := exec.LookPath("wpa_supplicant"); err != nil {
-		return backend.Status{Available: true, Detail: "file only (wpa_supplicant not found in PATH)"}
+		return backend.Status{Available: true, Detail: i18n.Text{
+			i18n.EN: "file only (wpa_supplicant not found in PATH)",
+			i18n.DE: "nur Datei (wpa_supplicant nicht im PATH gefunden)",
+		}}
 	}
-	return backend.Status{Available: true, Detail: "file only"}
+	return backend.Status{Available: true, Detail: i18n.Text{i18n.EN: "file only", i18n.DE: "nur Datei"}}
 }
 
 // Supports implements backend.Backend.
@@ -85,9 +92,15 @@ func (b Backend) Install(_ context.Context, req backend.Request) (*backend.Resul
 	if err != nil {
 		return nil, err
 	}
-	return &backend.Result{Notes: []string{
-		"Configuration written to " + path,
-		"Include it in your wpa_supplicant setup, e.g. wpa_supplicant -i <iface> -c " + path,
+	return &backend.Result{Notes: []i18n.Text{
+		i18n.Sprintf(i18n.Text{
+			i18n.EN: "Configuration written to %s",
+			i18n.DE: "Konfiguration in %s geschrieben",
+		}, path),
+		i18n.Sprintf(i18n.Text{
+			i18n.EN: "Include it in your wpa_supplicant setup, e.g. wpa_supplicant -i <iface> -c %s",
+			i18n.DE: "Binden Sie sie in Ihre wpa_supplicant-Einrichtung ein, z. B. wpa_supplicant -i <iface> -c %s",
+		}, path),
 	}}, nil
 }
 

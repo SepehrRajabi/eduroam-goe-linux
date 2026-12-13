@@ -28,6 +28,8 @@ import (
 	"github.com/SepehrRajabi/eduroam-goe-linux/internal/creds"
 	"github.com/SepehrRajabi/eduroam-goe-linux/internal/profile"
 	"github.com/SepehrRajabi/eduroam-goe-linux/internal/store"
+
+	"github.com/SepehrRajabi/eduroam-goe-linux/internal/i18n"
 )
 
 // Info is static metadata about a backend.
@@ -37,7 +39,7 @@ type Info struct {
 	// Name is the human-readable name.
 	Name string
 	// Description is a one-line explanation shown in the UI.
-	Description string
+	Description i18n.Text
 	// Priority orders backends; lower values are preferred when
 	// auto-selecting.
 	Priority int
@@ -54,7 +56,7 @@ type Status struct {
 	Available bool
 	// Detail is extra information, e.g. the detected daemon version, or why
 	// the backend is unavailable.
-	Detail string
+	Detail i18n.Text
 }
 
 // Request bundles everything a backend needs to install the profile.
@@ -71,7 +73,7 @@ type Request struct {
 // Result describes the outcome of an installation.
 type Result struct {
 	// Notes are human-readable lines to show to the user.
-	Notes []string
+	Notes []i18n.Text
 }
 
 // Backend is a network management system able to receive an eduroam

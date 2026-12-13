@@ -18,6 +18,7 @@ package tui
 import (
 	"context"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"log"
 	"os"
@@ -31,6 +32,7 @@ import (
 
 	"github.com/SepehrRajabi/eduroam-goe-linux/internal/backend"
 	"github.com/SepehrRajabi/eduroam-goe-linux/internal/creds"
+	"github.com/SepehrRajabi/eduroam-goe-linux/internal/i18n"
 	"github.com/SepehrRajabi/eduroam-goe-linux/internal/profile"
 	"github.com/SepehrRajabi/eduroam-goe-linux/internal/store"
 	"github.com/SepehrRajabi/eduroam-goe-linux/internal/sysinfo"
@@ -47,6 +49,8 @@ type Options struct {
 	// Backend forces a backend and skips the selection screen.
 	Backend backend.Backend
 	Log     *log.Logger
+	// Lang is the initial interface language (ctrl+l switches it).
+	Lang i18n.Lang
 }
 
 // Outcome is the final state of the installer.
@@ -56,6 +60,26 @@ type Outcome struct {
 	Err       error
 	Result    *backend.Result
 	Backend   backend.Backend
+	// Lang is the interface language when the installer exited.
+	Lang i18n.Lang
+}
+
+// uiError is an error message rendered in the current language, so it
+// follows a language switch.
+type uiError func(l i18n.Lang) string
+
+// fromCatalog returns a uiError for a catalogue entry.
+func fromCatalog(f func(t *i18n.Strings) string) uiError {
+	return func(l i18n.Lang) string { return f(i18n.Get(l)) }
+}
+
+// localized turns err into a uiError, translating validation errors.
+func localized(err error) uiError {
+	var ve *creds.ValidationError
+	if errors.As(err, &ve) {
+		return ve.Message
+	}
+	return func(i18n.Lang) string { return err.Error() }
 }
 
 type step int
@@ -102,6 +126,7 @@ type (
 type Model struct {
 	opts Options
 	p    *profile.Profile
+	lang i18n.Lang
 
 	step   step
 	width  int
@@ -124,10 +149,12 @@ type Model struct {
 	// forms
 	inputs []textinput.Model
 	focus  int
-	errMsg string
+	errMsg uiError
 	busy   bool
 	// reveal shows password fields in clear text (ctrl+r)
 	reveal bool
+	// hyperlinks enables OSC 8 terminal hyperlinks
+	hyperlinks bool
 
 	spinner spinner.Model
 	creds   creds.Credentials
@@ -141,19 +168,25 @@ func New(opts Options) *Model {
 	if opts.Log == nil {
 		opts.Log = backend.DiscardLogger
 	}
+	if opts.Lang == "" {
+		opts.Lang = i18n.Default
+	}
 	sp := spinner.New()
 	sp.Spinner = spinner.Dot
 	sp.Style = selectedStyle
 	m := &Model{
-		opts:    opts,
-		p:       opts.Profile,
-		yes:     true,
-		spinner: sp,
-		chosen:  opts.Backend,
-		dirWas:  opts.Store.Exists(),
-		hasWire: sysinfo.HasWiredInterface(),
-		width:   80,
-		height:  24,
+		opts: opts,
+		p:    opts.Profile,
+		lang: opts.Lang,
+
+		hyperlinks: termHyperlinks,
+		yes:        true,
+		spinner:    sp,
+		chosen:     opts.Backend,
+		dirWas:     opts.Store.Exists(),
+		hasWire:    sysinfo.HasWiredInterface(),
+		width:      80,
+		height:     24,
 	}
 	m.creds.Username = opts.Username
 	m.creds.Password = opts.Password
@@ -161,7 +194,14 @@ func New(opts Options) *Model {
 }
 
 // Outcome returns the final result once the program has exited.
-func (m *Model) Outcome() Outcome { return m.outcome }
+func (m *Model) Outcome() Outcome {
+	out := m.outcome
+	out.Lang = m.lang
+	return out
+}
+
+// t returns the message catalogue of the current language.
+func (m *Model) t() *i18n.Strings { return i18n.Get(m.lang) }
 
 // Init implements tea.Model.
 func (m *Model) Init() tea.Cmd {
@@ -182,7 +222,7 @@ func (m *Model) applicable(s step) bool {
 	p := m.p
 	switch s {
 	case stepTerms:
-		return p.TermsOfUse != ""
+		return p.TermsOfUse.In(m.lang) != ""
 	case stepDirExists:
 		return m.dirWas
 	case stepBackend:
@@ -274,7 +314,7 @@ func (m *Model) focusInput(i int) tea.Cmd {
 func (m *Model) enter(s step) tea.Cmd {
 	m.step = s
 	m.yes = true
-	m.errMsg = ""
+	m.errMsg = nil
 	m.busy = false
 	m.inputs = nil
 	switch s {
@@ -370,7 +410,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.busy = false
 		if msg.err != nil {
 			m.opts.Log.Printf("p12: %v", msg.err)
-			m.errMsg = profile.MsgIncorrectPassword
+			m.errMsg = fromCatalog(func(t *i18n.Strings) string { return t.IncorrectPassword })
 			m.inputs[0].SetValue("")
 			return m, nil
 		}
@@ -408,6 +448,12 @@ func (m *Model) handleKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m.abort()
 	}
 
+	if k.Type == tea.KeyCtrlL {
+		m.lang = m.lang.Next()
+		m.opts.Log.Printf("language: %s", m.lang)
+		return m, nil
+	}
+
 	if m.confirmQuit {
 		switch strings.ToLower(k.String()) {
 		case "left", "right", "h", "l", "tab", "shift+tab":
@@ -417,7 +463,7 @@ func (m *Model) handleKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 				return m.abort()
 			}
 			m.confirmQuit = false
-		case "y":
+		case "y", "j":
 			return m.abort()
 		case "n", "esc":
 			m.confirmQuit = false
@@ -476,7 +522,7 @@ func (m *Model) handleYesNo(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "left", "right", "h", "l", "tab", "shift+tab":
 		m.yes = !m.yes
 		return m, nil
-	case "y":
+	case "y", "j":
 		m.yes = true
 	case "n":
 		m.yes = false
@@ -540,11 +586,11 @@ func (m *Model) handleCredsKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 		pass := m.inputs[fieldPass].Value()
 		rep := m.inputs[fieldRepeat].Value()
 		if err := creds.ValidateUsername(m.p, user); err != nil {
-			m.errMsg = err.Error()
+			m.errMsg = localized(err)
 			return m, m.focusInput(fieldUser)
 		}
 		if err := creds.ValidatePasswords(pass, rep); err != nil {
-			m.errMsg = err.Error()
+			m.errMsg = localized(err)
 			m.inputs[fieldPass].SetValue("")
 			m.inputs[fieldRepeat].SetValue("")
 			return m, m.focusInput(fieldPass)
@@ -553,6 +599,20 @@ func (m *Model) handleCredsKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, m.advance()
 	}
 	return m, m.updateInputs(k)
+}
+
+// passwordsMismatch reports whether the repeated password can no longer
+// match: it is not a prefix of the password, or it is at least as long
+// without being equal. A repeat that is still being typed is not flagged.
+func (m *Model) passwordsMismatch() bool {
+	if m.step != stepCreds || len(m.inputs) <= fieldRepeat {
+		return false
+	}
+	pass, rep := m.inputs[fieldPass].Value(), m.inputs[fieldRepeat].Value()
+	if rep == "" || rep == pass {
+		return false
+	}
+	return len(rep) >= len(pass) || !strings.HasPrefix(pass, rep)
 }
 
 func expandHome(p string) string {
@@ -567,7 +627,7 @@ func expandHome(p string) string {
 func (m *Model) submitSingle() (tea.Model, tea.Cmd) {
 	val := strings.TrimSpace(m.inputs[0].Value())
 	if val == "" {
-		m.errMsg = profile.MsgEmptyField
+		m.errMsg = fromCatalog(func(t *i18n.Strings) string { return t.EmptyField })
 		return m, nil
 	}
 	switch m.step {
@@ -575,7 +635,7 @@ func (m *Model) submitSingle() (tea.Model, tea.Cmd) {
 		path := expandHome(val)
 		data, err := os.ReadFile(path)
 		if err != nil {
-			m.errMsg = fmt.Sprintf("%s: %s", profile.MsgUserCertMissing, path)
+			m.errMsg = fromCatalog(func(t *i18n.Strings) string { return t.UserCertMissing + ": " + path })
 			return m, nil
 		}
 		m.creds.P12 = data
@@ -584,7 +644,7 @@ func (m *Model) submitSingle() (tea.Model, tea.Cmd) {
 		pass := m.inputs[0].Value()
 		m.creds.Password = pass
 		m.busy = true
-		m.errMsg = ""
+		m.errMsg = nil
 		data := m.creds.P12
 		return m, func() tea.Msg {
 			id, err := creds.P12Identity(data, pass)

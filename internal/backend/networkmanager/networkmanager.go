@@ -28,6 +28,7 @@ import (
 	"github.com/godbus/dbus/v5"
 
 	"github.com/SepehrRajabi/eduroam-goe-linux/internal/backend"
+	"github.com/SepehrRajabi/eduroam-goe-linux/internal/i18n"
 	"github.com/SepehrRajabi/eduroam-goe-linux/internal/profile"
 	"github.com/SepehrRajabi/eduroam-goe-linux/internal/store"
 )
@@ -40,6 +41,13 @@ const (
 	connIface     = "org.freedesktop.NetworkManager.Settings.Connection"
 
 	wiredConnID = "wired-eduroam"
+)
+
+// Error messages from the original CAT installer.
+const (
+	msgNotSupported = "This NetworkManager version is not supported"
+	msgCertError    = "Certificate file not found, looks like a CAT error"
+	msgDBusError    = "DBus connection problem, a sudo might help"
 )
 
 // Secret flags (NMSettingSecretFlags).
@@ -63,9 +71,12 @@ func init() { backend.Register(New()) }
 // Info implements backend.Backend.
 func (b *Backend) Info() backend.Info {
 	return backend.Info{
-		ID:            "networkmanager",
-		Name:          "NetworkManager",
-		Description:   "Add connections to NetworkManager via D-Bus",
+		ID:   "networkmanager",
+		Name: "NetworkManager",
+		Description: i18n.Text{
+			i18n.EN: "Add connections to NetworkManager via D-Bus",
+			i18n.DE: "Verbindungen über D-Bus zu NetworkManager hinzufügen",
+		},
 		Priority:      10,
 		SupportsWired: true,
 	}
@@ -84,12 +95,18 @@ func (b *Backend) Supports(p *profile.Profile) error {
 func (b *Backend) Probe(ctx context.Context) backend.Status {
 	c, err := connect(ctx)
 	if err != nil {
-		return backend.Status{Detail: err.Error()}
+		return backend.Status{Detail: i18n.Plain(err.Error())}
 	}
 	if !c.version.Supported() {
-		return backend.Status{Detail: fmt.Sprintf("%s (%s)", profile.MsgNMNotSupported, c.versionRaw)}
+		return backend.Status{Detail: i18n.Sprintf(i18n.Text{
+			i18n.EN: msgNotSupported + " (%s)",
+			i18n.DE: "Diese NetworkManager-Version wird nicht unterstützt (%s)",
+		}, c.versionRaw)}
 	}
-	return backend.Status{Available: true, Detail: "version " + c.versionRaw}
+	return backend.Status{Available: true, Detail: i18n.Sprintf(i18n.Text{
+		i18n.EN: "version %s",
+		i18n.DE: "Version %s",
+	}, c.versionRaw)}
 }
 
 // client is a live connection to NetworkManager.
@@ -127,7 +144,7 @@ type connSettings = map[string]map[string]dbus.Variant
 func (c *client) deleteMatching(ctx context.Context, match func(connSettings) bool, log func(string)) error {
 	var paths []dbus.ObjectPath
 	if err := c.settings().CallWithContext(ctx, settingsIface+".ListConnections", 0).Store(&paths); err != nil {
-		return fmt.Errorf("%s: %w", profile.MsgDBusError, err)
+		return fmt.Errorf("%s: %w", msgDBusError, err)
 	}
 	for _, p := range paths {
 		obj := c.bus.Object(busName, p)
@@ -160,7 +177,7 @@ func (b *Backend) Install(ctx context.Context, req backend.Request) (*backend.Re
 		return nil, err
 	}
 	if !c.version.Supported() {
-		return nil, errors.New(profile.MsgNMNotSupported)
+		return nil, errors.New(msgNotSupported)
 	}
 	logf("NetworkManager version " + c.versionRaw)
 
@@ -169,7 +186,7 @@ func (b *Backend) Install(ctx context.Context, req backend.Request) (*backend.Re
 		return nil, fmt.Errorf("save CA certificate: %w", err)
 	}
 	if _, err := os.Stat(ca.Path); err != nil {
-		return nil, fmt.Errorf("%s: %w", profile.MsgCertError, err)
+		return nil, fmt.Errorf("%s: %w", msgCertError, err)
 	}
 
 	var p12Path string
@@ -190,7 +207,10 @@ func (b *Backend) Install(ctx context.Context, req backend.Request) (*backend.Re
 			return nil, fmt.Errorf("add connection %q: %w", ssid, err)
 		}
 		logf(fmt.Sprintf("added %s as %s", ssid, path))
-		res.Notes = append(res.Notes, fmt.Sprintf("Added Wi-Fi connection %q", ssid))
+		res.Notes = append(res.Notes, i18n.Sprintf(i18n.Text{
+			i18n.EN: "Added Wi-Fi connection %q",
+			i18n.DE: "WLAN-Verbindung %q hinzugefügt",
+		}, ssid))
 	}
 	for _, ssid := range req.Profile.DelSSIDs {
 		if err := c.deleteMatching(ctx, wifiSSIDMatcher(ssid), logf); err != nil {
@@ -207,7 +227,10 @@ func (b *Backend) Install(ctx context.Context, req backend.Request) (*backend.Re
 		if _, err := c.addConnection(ctx, b.wiredSettings(req, c.version, ca, p12Path)); err != nil {
 			return nil, fmt.Errorf("add wired connection: %w", err)
 		}
-		res.Notes = append(res.Notes, fmt.Sprintf("Added wired connection %q", wiredConnID))
+		res.Notes = append(res.Notes, i18n.Sprintf(i18n.Text{
+			i18n.EN: "Added wired connection %q",
+			i18n.DE: "Kabelgebundene Verbindung %q hinzugefügt",
+		}, wiredConnID))
 	}
 	return res, nil
 }
