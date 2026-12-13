@@ -61,6 +61,9 @@ type Profile struct {
 
 	// CA is the PEM bundle of trusted CA certificates.
 	CA string
+	// CAURL, when set, is the HTTPS URL where the institution publishes its
+	// CA certificate(s). It is only used to check for CA updates.
+	CAURL string
 
 	InitInfo         string
 	InitConfirmation string
@@ -127,6 +130,13 @@ func (p *Profile) CACertificates() []string {
 	}
 }
 
+// WithCA returns a copy of p that trusts the given PEM bundle instead of
+// its own CA.
+func (p Profile) WithCA(bundle string) *Profile {
+	p.CA = strings.TrimSpace(bundle)
+	return &p
+}
+
 // fmtPositional replaces Python-style {0}, {1}, ... placeholders.
 func fmtPositional(s string, args ...string) string {
 	for i, a := range args {
@@ -157,6 +167,7 @@ var Goettingen = Profile{
 	ServersCN:         "eduroam.gwdg.de",
 	AnonymousIdentity: "wifi@uni-goettingen.de",
 	CA:                strings.TrimSpace(goettingenCA),
+	CAURL:             "https://gwdg.de/services/network-services/setting-up-eduroam/certs/eduroamCA.pem",
 }
 
 // Default is the profile used by the installer.

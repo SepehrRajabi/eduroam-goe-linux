@@ -95,9 +95,34 @@ go build -o eduroam-installer ./cmd/eduroam-installer
 | `--wpa_conf` | Same as `--backend wpa_supplicant` |
 | `--iwd_conf` | Same as `--backend iwd` |
 | `--wired` | Silent mode: also configure wired 802.1X (if supported) |
+| `--ca-file <path>` | Trust the CA certificate(s) in this PEM file instead of the built-in GWDG eduroam CA |
+| `--check-ca` | Compare the CA in use with the one GWDG publishes, then exit (exit status 1 if they differ) |
 | `--list-backends` | Probe and list backends, then exit |
 | `--about` | Show credits and licence information, then exit |
-| `--version` | Print the version, then exit |
+| `--version`, `-v` | Print the version, then exit |
+| `--help`, `-h` | Show the help, then exit |
+
+### CA certificate
+
+The *GWDG eduroam CA* is built into the binary (from
+`internal/profile/ca.pem`), so the installer works offline and does not
+depend on anything downloaded at install time.
+
+- `--check-ca` downloads the CA that GWDG publishes at
+  <https://gwdg.de/services/network-services/setting-up-eduroam/certs/eduroamCA.pem>
+  (HTTPS only, verified against the system trust store) and compares the
+  SHA-256 fingerprints with the CA in use. It exits with status 1 if they
+  differ, so it can also be used in scripts.
+- `--ca-file <path>` replaces the built-in CA, for example after GWDG
+  rotates its CA and before a new release is out. The file must contain
+  PEM certificates that are CA certificates and currently valid.
+  Combined with `--check-ca`, it compares that file instead.
+
+```sh
+eduroam-installer --check-ca
+curl -fsSLo eduroamCA.pem https://gwdg.de/services/network-services/setting-up-eduroam/certs/eduroamCA.pem
+eduroam-installer --ca-file eduroamCA.pem
+```
 
 Prebuilt Linux binaries (amd64, arm64, 386, armv7) are attached to each
 [GitHub release](https://github.com/SepehrRajabi/eduroam-goe-linux/releases),
@@ -112,8 +137,9 @@ tar xzf eduroam-installer_<tag>_linux_amd64.tar.gz
 
 | Path | Purpose |
 |---|---|
-| `cmd/eduroam-installer` | CLI flags, silent mode, starts the TUI |
+| `cmd/eduroam-installer` | CLI (Cobra), silent mode, CA check, starts the TUI |
 | `internal/profile` | Institution config (`Config`) and messages; CA embedded from `ca.pem` |
+| `internal/cacert` | CA parsing, validation, comparison and download (`--ca-file`, `--check-ca`) |
 | `internal/creds` | Username/password validation, PKCS#12 identity extraction |
 | `internal/store` | `$XDG_CONFIG_HOME/cat_installer` (CA, `user.p12`, generated files) |
 | `internal/backend` | `Backend` interface + registry |

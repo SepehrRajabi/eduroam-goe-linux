@@ -21,19 +21,21 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
-	"flag"
 	"fmt"
+	"io"
 	"log"
 	"os"
 	"strings"
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/spf13/cobra"
 
 	"github.com/SepehrRajabi/eduroam-goe-linux/internal/backend"
 	_ "github.com/SepehrRajabi/eduroam-goe-linux/internal/backend/iwd"
 	_ "github.com/SepehrRajabi/eduroam-goe-linux/internal/backend/networkmanager"
 	_ "github.com/SepehrRajabi/eduroam-goe-linux/internal/backend/wpasupplicant"
+	"github.com/SepehrRajabi/eduroam-goe-linux/internal/cacert"
 	"github.com/SepehrRajabi/eduroam-goe-linux/internal/creds"
 	"github.com/SepehrRajabi/eduroam-goe-linux/internal/profile"
 	"github.com/SepehrRajabi/eduroam-goe-linux/internal/store"
@@ -53,12 +55,20 @@ type options struct {
 	wired     bool
 	list      bool
 	about     bool
-	version   bool
+	caFile    string
+	checkCA   bool
 }
 
 // version is set at release build time via
 // -ldflags "-X main.version=<tag>".
 var version = "dev"
+
+var (
+	// errAborted is returned when the user quits the TUI before installing.
+	errAborted = errors.New("aborted")
+	// errCAMismatch is returned by --check-ca when the published CA differs.
+	errCAMismatch = errors.New("the CA in use differs from the published CA")
+)
 
 const aboutText = `eduroam-goe-linux - eduroam installer for the University of Göttingen
 
@@ -79,64 +89,102 @@ Licensed under the GÉANT Standard Open Source Software Outward Licence.
 See LICENSE and NOTICE at https://github.com/SepehrRajabi/eduroam-goe-linux
 `
 
-func parseFlags() options {
+func newRootCmd() *cobra.Command {
 	var o options
 	ids := make([]string, 0)
 	for _, b := range backend.All() {
 		ids = append(ids, b.Info().ID)
 	}
-	flag.BoolVar(&o.debug, "debug", false, "write debug output (to eduroam-installer-debug.log in TUI mode)")
-	flag.BoolVar(&o.debug, "d", false, "shorthand for --debug")
-	flag.StringVar(&o.username, "username", "", "set username; use together with --password and --silent")
-	flag.StringVar(&o.username, "u", "", "shorthand for --username")
-	flag.StringVar(&o.password, "password", "", "set the password; use together with --username and --silent")
-	flag.StringVar(&o.password, "p", "", "shorthand for --password")
-	flag.BoolVar(&o.silent, "silent", false, "non-interactive installation (no TUI)")
-	flag.BoolVar(&o.silent, "s", false, "shorthand for --silent")
-	flag.StringVar(&o.pfxFile, "pfxfile", "", "path to the user certificate file (EAP-TLS profiles)")
-	flag.StringVar(&o.backendID, "backend", "", "network backend to use: "+strings.Join(ids, ", "))
-	flag.BoolVar(&o.wpaConf, "wpa_conf", false, "same as --backend wpa_supplicant")
-	flag.BoolVar(&o.iwdConf, "iwd_conf", false, "same as --backend iwd")
-	flag.BoolVar(&o.wired, "wired", false, "silent mode: also configure wired 802.1X (if supported)")
-	flag.BoolVar(&o.list, "list-backends", false, "probe and list backends, then exit")
-	flag.BoolVar(&o.about, "about", false, "show credits and licence information, then exit")
-	flag.BoolVar(&o.version, "version", false, "print the version, then exit")
-	flag.Parse()
-	switch {
-	case o.wpaConf:
-		o.backendID = "wpa_supplicant"
-	case o.iwdConf:
-		o.backendID = "iwd"
+	cmd := &cobra.Command{
+		Use:   "eduroam-installer",
+		Short: "Configure eduroam for the University of Göttingen on Linux",
+		Long: `eduroam-installer configures eduroam for the University of Göttingen.
+Without flags it starts an interactive terminal UI; use --silent for a
+non-interactive installation.`,
+		Example: `  eduroam-installer                                     # interactive TUI
+  eduroam-installer --list-backends                     # show detected backends
+  eduroam-installer -s -u max@uni-goettingen.de -p 'secret'
+  eduroam-installer --check-ca                          # compare with the published CA
+  eduroam-installer --ca-file ./eduroamCA.pem           # use another CA file`,
+		Args:          cobra.NoArgs,
+		Version:       version,
+		SilenceUsage:  true,
+		SilenceErrors: true,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			if o.about {
+				fmt.Fprintf(cmd.OutOrStdout(), "Version: %s\n\n%s", version, aboutText)
+				return nil
+			}
+			switch {
+			case o.wpaConf:
+				o.backendID = "wpa_supplicant"
+			case o.iwdConf:
+				o.backendID = "iwd"
+			}
+			return run(cmd.Context(), cmd.OutOrStdout(), o)
+		},
 	}
-	return o
+	cmd.SetVersionTemplate("eduroam-installer {{.Version}}\n")
+	cmd.SetFlagErrorFunc(func(c *cobra.Command, err error) error {
+		return fmt.Errorf("%w\nRun '%s --help' for usage", err, c.CommandPath())
+	})
+
+	f := cmd.Flags()
+	f.SortFlags = false
+	f.BoolVarP(&o.silent, "silent", "s", false, "non-interactive installation (no TUI)")
+	f.StringVarP(&o.username, "username", "u", "", "set the username; use together with --password and --silent")
+	f.StringVarP(&o.password, "password", "p", "", "set the password; use together with --username and --silent")
+	f.StringVar(&o.pfxFile, "pfxfile", "", "path to the user certificate file (EAP-TLS profiles)")
+	f.StringVar(&o.backendID, "backend", "", "network backend to use: "+strings.Join(ids, ", "))
+	f.BoolVar(&o.wpaConf, "wpa_conf", false, "same as --backend wpa_supplicant")
+	f.BoolVar(&o.iwdConf, "iwd_conf", false, "same as --backend iwd")
+	f.BoolVar(&o.wired, "wired", false, "silent mode: also configure wired 802.1X (if supported)")
+	f.StringVar(&o.caFile, "ca-file", "", "trust the CA certificate(s) in this PEM file instead of the built-in GWDG eduroam CA")
+	f.BoolVar(&o.checkCA, "check-ca", false, "compare the CA in use with the one GWDG publishes, then exit (exit status 1 if they differ)")
+	f.BoolVar(&o.list, "list-backends", false, "probe and list backends, then exit")
+	f.BoolVarP(&o.debug, "debug", "d", false, "write debug output (to eduroam-installer-debug.log in TUI mode)")
+	f.BoolVar(&o.about, "about", false, "show credits and licence information, then exit")
+
+	cmd.MarkFlagsMutuallyExclusive("backend", "wpa_conf", "iwd_conf")
+	_ = cmd.MarkFlagFilename("pfxfile", "p12", "pfx")
+	_ = cmd.MarkFlagFilename("ca-file", "pem", "crt", "cer")
+	return cmd
 }
 
 func main() {
-	o := parseFlags()
-	if o.version {
-		fmt.Println("eduroam-installer", version)
-		return
-	}
-	if o.about {
-		fmt.Printf("Version: %s\n\n", version)
-		fmt.Print(aboutText)
-		return
-	}
-	if err := run(o); err != nil {
+	err := newRootCmd().ExecuteContext(context.Background())
+	switch {
+	case err == nil:
+	case errors.Is(err, errAborted):
+		os.Exit(1)
+	default:
 		fmt.Fprintln(os.Stderr, "error:", err)
 		os.Exit(1)
 	}
 }
 
-func run(o options) error {
+func run(ctx context.Context, stdout io.Writer, o options) error {
 	p := profile.Default
+	caSource := "built-in GWDG eduroam CA"
+	if o.caFile != "" {
+		certs, err := cacert.Load(o.caFile)
+		if err != nil {
+			return fmt.Errorf("--ca-file: %w", err)
+		}
+		p = p.WithCA(cacert.Bundle(certs))
+		caSource = o.caFile
+	}
+	if o.checkCA {
+		return checkCA(ctx, stdout, p, caSource)
+	}
+
 	st, err := store.Default()
 	if err != nil {
 		return err
 	}
 
 	if o.list {
-		return listBackends(p)
+		return listBackends(ctx, p)
 	}
 
 	var forced backend.Backend
@@ -154,7 +202,8 @@ func run(o options) error {
 		if o.debug {
 			logger = log.New(os.Stderr, "DEBUG: ", 0)
 		}
-		return runSilent(o, p, st, forced, logger)
+		logger.Printf("CA: %s", caSource)
+		return runSilent(ctx, o, p, st, forced, logger)
 	}
 
 	logger := backend.DiscardLogger
@@ -165,6 +214,7 @@ func run(o options) error {
 		}
 		defer f.Close()
 		logger = log.Default()
+		logger.Printf("CA: %s", caSource)
 	}
 	m := tui.New(tui.Options{
 		Profile:  p,
@@ -181,7 +231,7 @@ func run(o options) error {
 	out := m.Outcome()
 	switch {
 	case out.Aborted:
-		os.Exit(1)
+		return errAborted
 	case out.Err != nil:
 		return out.Err
 	case out.Installed:
@@ -195,8 +245,8 @@ func run(o options) error {
 	return nil
 }
 
-func listBackends(p *profile.Profile) error {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+func listBackends(ctx context.Context, p *profile.Profile) error {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	for _, pr := range backend.ProbeAll(ctx, p) {
 		state := "usable"
@@ -214,8 +264,8 @@ func listBackends(p *profile.Profile) error {
 
 // runSilent performs a non-interactive installation, like the Python
 // installer's --silent mode.
-func runSilent(o options, p *profile.Profile, st *store.Store, b backend.Backend, logger *log.Logger) error {
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+func runSilent(ctx context.Context, o options, p *profile.Profile, st *store.Store, b backend.Backend, logger *log.Logger) error {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
 
 	if b == nil {
@@ -279,4 +329,43 @@ func runSilent(o options, p *profile.Profile, st *store.Store, b backend.Backend
 		fmt.Println("  " + n)
 	}
 	return nil
+}
+
+// checkCA compares the CA in use with the one the institution publishes.
+func checkCA(ctx context.Context, w io.Writer, p *profile.Profile, source string) error {
+	if p.CAURL == "" {
+		return errors.New("this profile has no published CA URL to check against")
+	}
+	local, err := cacert.Parse([]byte(p.CA))
+	if err != nil {
+		return fmt.Errorf("CA in use: %w", err)
+	}
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	remote, err := cacert.Fetch(ctx, nil, p.CAURL)
+	if err != nil {
+		return fmt.Errorf("fetching the published CA: %w", err)
+	}
+
+	fmt.Fprintf(w, "In use (%s):\n", source)
+	printCerts(w, local)
+	fmt.Fprintf(w, "\nPublished (%s):\n", p.CAURL)
+	printCerts(w, remote)
+	fmt.Fprintln(w)
+	if cacert.Same(local, remote) {
+		fmt.Fprintln(w, "OK: the CA in use matches the published CA.")
+		return nil
+	}
+	fmt.Fprintf(w, "The published CA is different. Verify it with GWDG, then install with it:\n"+
+		"  curl -fsSLo eduroamCA.pem %s\n"+
+		"  eduroam-installer --ca-file eduroamCA.pem\n", p.CAURL)
+	return errCAMismatch
+}
+
+func printCerts(w io.Writer, certs []cacert.Cert) {
+	for _, c := range certs {
+		fmt.Fprintf(w, "  %s\n    SHA-256  %s\n    valid    %s to %s\n",
+			c.X509.Subject, c.Fingerprint(),
+			c.X509.NotBefore.Format(time.DateOnly), c.X509.NotAfter.Format(time.DateOnly))
+	}
 }
