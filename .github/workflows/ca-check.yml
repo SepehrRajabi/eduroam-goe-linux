@@ -1,0 +1,89 @@
+name: CA check
+
+# Weekly check that the built-in GWDG eduroam CA still matches the one GWDG
+# publishes. When it differs, an issue is opened (once); when it matches
+# again, that issue is closed.
+
+on:
+  schedule:
+    - cron: "17 6 * * 1" # Mondays, 06:17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: ca-check
+  cancel-in-progress: false
+
+env:
+  ISSUE_TITLE: "Published GWDG eduroam CA differs from the built-in CA"
+
+jobs:
+  check:
+    name: Compare with published CA
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Build
+        run: CGO_ENABLED=0 go build -o eduroam-installer ./cmd/eduroam-installer
+
+      - name: Check CA
+        id: check
+        run: |
+          set +e
+          ./eduroam-installer --check-ca > check.txt 2>&1
+          rc=$?
+          set -e
+          cat check.txt
+          {
+            echo '### CA check'
+            echo
+            echo '```'
+            cat check.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$rc" -eq 0 ]; then
+            echo "result=match" >> "$GITHUB_OUTPUT"
+          elif grep -q "The published CA is different" check.txt; then
+            echo "result=mismatch" >> "$GITHUB_OUTPUT"
+          else
+            # Download or parse failure: fail the run, but do not open an issue.
+            echo "::error::CA check could not complete"
+            exit 1
+          fi
+
+      - name: Open issue
+        if: steps.check.outputs.result == 'mismatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          existing=$(gh issue list --state open --search "\"$ISSUE_TITLE\" in:title" --json number --jq '.[0].number // empty')
+          {
+            echo "The weekly [CA check]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID) found that the CA published by GWDG differs from the one built into the installer (\`internal/profile/ca.pem\`)."
+            echo
+            echo '```'
+            cat check.txt
+            echo '```'
+            echo
+            echo "Verify the new CA with GWDG before replacing \`internal/profile/ca.pem\` and cutting a release. Until then, users can pass the new CA with \`--ca-file\`."
+          } > body.md
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" --body-file body.md
+          else
+            gh issue create --title "$ISSUE_TITLE" --body-file body.md
+          fi
+          echo "::warning::The published CA differs from the built-in CA"
+
+      - name: Close resolved issue
+        if: steps.check.outputs.result == 'match'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for n in $(gh issue list --state open --search "\"$ISSUE_TITLE\" in:title" --json number --jq '.[].number'); do
+            gh issue close "$n" --comment "The [CA check]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID) passes again: the built-in CA matches the published CA."
+          done

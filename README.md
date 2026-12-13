@@ -118,6 +118,10 @@ depend on anything downloaded at install time.
   PEM certificates that are CA certificates and currently valid.
   Combined with `--check-ca`, it compares that file instead.
 
+A scheduled workflow (`.github/workflows/ca-check.yml`) runs `--check-ca`
+every Monday. If the published CA differs, it opens an issue (and comments
+on it in later weeks); once the CA matches again, it closes the issue.
+
 ```sh
 eduroam-installer --check-ca
 curl -fsSLo eduroamCA.pem https://gwdg.de/services/network-services/setting-up-eduroam/certs/eduroamCA.pem
@@ -149,7 +153,7 @@ tar xzf eduroam-installer_<tag>_linux_amd64.tar.gz
 | `internal/sysinfo` | Wired interface detection |
 | `internal/tui` | Bubble Tea frontend |
 | `scripts/changelog.sh` | Release-notes generator |
-| `.github/workflows` | CI and tag-triggered releases |
+| `.github/workflows` | CI, tag-triggered releases and the weekly CA check |
 
 ## Adding a backend
 
