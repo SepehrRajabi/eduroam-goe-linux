@@ -1,0 +1,62 @@
+name: Mirror to GitLab
+
+# Keeps git@gitlab.gwdg.de:sepehr.rajabi/eduroam-goe-linux.git an exact copy
+# of this repository's branches and tags. GitHub is the source of truth:
+# anything pushed only to GitLab is overwritten or deleted on the next run.
+#
+# Setup (once):
+#   1. ssh-keygen -t ed25519 -N '' -C 'github-mirror' -f mirror_key
+#   2. GitLab project -> Settings -> Repository -> Deploy keys:
+#      add mirror_key.pub with "Grant write permissions to this key".
+#      If main is protected, allow the deploy key to push (and force push).
+#   3. GitHub repo -> Settings -> Secrets -> Actions:
+#      add mirror_key as GITLAB_MIRROR_SSH_KEY, then delete both local files.
+
+on:
+  push:
+    branches: ["**"]
+    tags: ["**"]
+  delete:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gitlab-mirror
+  cancel-in-progress: false
+
+env:
+  GITLAB_URL: git@gitlab.gwdg.de:sepehr.rajabi/eduroam-goe-linux.git
+  # Pinned host key, ssh-keyscan -t ed25519 gitlab.gwdg.de
+  GITLAB_HOST_KEY: gitlab.gwdg.de ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILC5eQ8uxTL2V9in+Wh0gSmUgolEOdjRh/aTuGZSDQCh
+
+jobs:
+  mirror:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Configure SSH
+        env:
+          SSH_KEY: ${{ secrets.GITLAB_MIRROR_SSH_KEY }}
+        run: |
+          if [ -z "$SSH_KEY" ]; then
+            echo "::error::Secret GITLAB_MIRROR_SSH_KEY is not set; see setup notes in mirror.yml"
+            exit 1
+          fi
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          printf '%s\n' "$GITLAB_HOST_KEY" > ~/.ssh/known_hosts
+
+      # A bare clone holds exactly refs/heads/* and refs/tags/*, without
+      # GitHub's refs/pull/* that GitLab would refuse.
+      - name: Clone
+        run: git clone --bare "https://github.com/${{ github.repository }}.git" repo.git
+
+      - name: Push to GitLab
+        working-directory: repo.git
+        run: |
+          git push --prune "$GITLAB_URL" \
+            '+refs/heads/*:refs/heads/*' \
+            '+refs/tags/*:refs/tags/*'
