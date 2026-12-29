@@ -21,7 +21,7 @@ import (
 	"testing"
 	"time"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 
 	"github.com/SepehrRajabi/eduroam-goe-linux/internal/backend"
 	"github.com/SepehrRajabi/eduroam-goe-linux/internal/backend/wpasupplicant"
@@ -57,19 +57,19 @@ func drive(m *Model, msg tea.Msg) {
 	}
 }
 
-func key(s string) tea.KeyMsg {
+func key(s string) tea.KeyPressMsg {
 	switch s {
 	case "enter":
-		return tea.KeyMsg{Type: tea.KeyEnter}
+		return tea.KeyPressMsg{Code: tea.KeyEnter}
 	case "tab":
-		return tea.KeyMsg{Type: tea.KeyTab}
+		return tea.KeyPressMsg{Code: tea.KeyTab}
 	}
-	return tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(s)}
+	return tea.KeyPressMsg{Code: []rune(s)[0], Text: s}
 }
 
 func typeText(m *Model, s string) {
 	for _, r := range s {
-		drive(m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
+		drive(m, tea.KeyPressMsg{Code: r, Text: string(r)})
 	}
 }
 
@@ -86,7 +86,7 @@ func TestFlowWPA(t *testing.T) {
 	if m.step != stepIntro {
 		t.Fatalf("step %d", m.step)
 	}
-	t.Log("\n" + m.View())
+	t.Log("\n" + m.render())
 	drive(m, key("enter")) // intro
 	if m.step != stepConfirm {
 		t.Fatalf("expected confirm, got %d", m.step)
@@ -110,7 +110,7 @@ func TestFlowWPA(t *testing.T) {
 	if m.errMsg == nil || m.step != stepCreds {
 		t.Fatalf("expected username error")
 	}
-	t.Log("\n" + m.View())
+	t.Log("\n" + m.render())
 	// focus returned to the username; passwords are kept
 	typeText(m, "uni-goettingen.de")
 	drive(m, key("enter"))
@@ -119,7 +119,7 @@ func TestFlowWPA(t *testing.T) {
 	if m.step != stepDone {
 		t.Fatalf("expected done, got %d (%v)", m.step, m.outcome.Err)
 	}
-	t.Log("\n" + m.View())
+	t.Log("\n" + m.render())
 
 	conf, err := os.ReadFile(filepath.Join(dir, wpasupplicant.FileName))
 	if err != nil {

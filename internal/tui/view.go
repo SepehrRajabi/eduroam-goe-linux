@@ -16,10 +16,12 @@ package tui
 
 import (
 	"fmt"
+	"image/color"
 	"os"
 	"strings"
 
-	"github.com/charmbracelet/lipgloss"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/SepehrRajabi/eduroam-goe-linux/internal/i18n"
@@ -152,8 +154,16 @@ func wrapText(s string, width, limit int) string {
 	return strings.Join(out, "\n")
 }
 
-// View implements tea.Model.
-func (m *Model) View() string {
+// View implements tea.Model. The installer runs full screen.
+func (m *Model) View() tea.View {
+	v := tea.NewView(m.render())
+	v.AltScreen = true
+	v.WindowTitle = m.p.Title
+	return v
+}
+
+// render draws the whole screen.
+func (m *Model) render() string {
 	header := m.headerView()
 	footer := m.footerView()
 	bodyH := max(m.height-lipgloss.Height(header)-lipgloss.Height(footer), 1)
@@ -170,7 +180,7 @@ func (m *Model) View() string {
 	body := panel
 	if m.showSidebar() {
 		side := sidebarStyle.
-			Width(sidebarWidth - sidebarStyle.GetHorizontalBorderSize()).
+			Width(sidebarWidth).
 			Height(bodyH).MaxHeight(bodyH).
 			Render(m.sidebarView(bodyH - sidebarStyle.GetVerticalPadding()))
 		body = lipgloss.JoinHorizontal(lipgloss.Top, side, panel)
@@ -393,12 +403,16 @@ func (m *Model) page(title, subtitle, body string) string {
 		eyebrow += " · " + strings.ToUpper(st[cur].name(t))
 	}
 	var b strings.Builder
-	b.WriteString(eyebrowStyle.Render(truncate(eyebrow, m.panelInner())) + "\n")
-	b.WriteString(titleStyle.Render(title) + "\n")
+	b.WriteString(eyebrowStyle.Render(truncate(eyebrow, m.panelInner())))
+	b.WriteString("\n")
+	b.WriteString(titleStyle.Render(title))
+	b.WriteString("\n")
 	if subtitle != "" {
-		b.WriteString(subtitleStyle.Render(m.wrap(subtitle)) + "\n")
+		b.WriteString(subtitleStyle.Render(m.wrap(subtitle)))
+		b.WriteString("\n")
 	}
-	b.WriteString("\n" + body)
+	b.WriteString("\n")
+	b.WriteString(body)
 	return b.String()
 }
 
@@ -430,13 +444,13 @@ func (m *Model) card(rows [][2]string) string {
 }
 
 // alert renders a coloured box with a badge and text.
-func (m *Model) alert(col lipgloss.TerminalColor, badge lipgloss.Style, label, text string, width int) string {
+func (m *Model) alert(col color.Color, badge lipgloss.Style, label, text string, width int) string {
 	w := min(width, m.textWidth()) - alertStyle.GetHorizontalFrameSize()
 	body := badge.Render(label)
 	if text != "" {
 		body += "\n\n" + wrapText(text, w, w)
 	}
-	return alertStyle.BorderForeground(col).Width(w + alertStyle.GetHorizontalPadding()).Render(body)
+	return alertStyle.BorderForeground(col).Width(w + alertStyle.GetHorizontalFrameSize()).Render(body)
 }
 
 func (m *Model) buttons(yes bool, yesLabel, noLabel string) string {
@@ -484,11 +498,11 @@ func (m *Model) field(label string, idx int, hint string) string {
 	in := m.inputs[idx]
 	var s string
 	if m.compact {
-		in.Width = max(w-3, 4)
+		in.SetWidth(max(w-3, 4))
 		s = lab + "\n" + bar + in.View() + "\n"
 	} else {
-		in.Width = max(w-box.GetHorizontalFrameSize()-1, 4)
-		s = lab + "\n" + box.Width(w-box.GetHorizontalBorderSize()).Render(in.View()) + "\n"
+		in.SetWidth(max(w-box.GetHorizontalFrameSize()-1, 4))
+		s = lab + "\n" + box.Width(w).Render(in.View()) + "\n"
 	}
 	if hint != "" {
 		for _, line := range strings.Split(wrapText(hint, m.textWidth()-1, m.panelInner()-1), "\n") {
@@ -644,11 +658,15 @@ func (m *Model) welcomeView() string {
 func (m *Model) credsView() string {
 	t := m.t()
 	var s strings.Builder
-	s.WriteString(m.field(t.Username, fieldUser, m.usernameHint()) + m.usernameGuide() + "\n")
-	s.WriteString(m.field(t.Password, fieldPass, "") + "\n")
+	s.WriteString(m.field(t.Username, fieldUser, m.usernameHint()))
+	s.WriteString(m.usernameGuide())
+	s.WriteString("\n")
+	s.WriteString(m.field(t.Password, fieldPass, ""))
+	s.WriteString("\n")
 	s.WriteString(m.field(t.RepeatPassword, fieldRepeat, ""))
 	if m.passwordsMismatch() {
-		s.WriteString(warnStyle.Render(" ⚠ "+t.PasswordMismatch) + "\n")
+		s.WriteString(warnStyle.Render(" ⚠ " + t.PasswordMismatch))
+		s.WriteString("\n")
 	}
 	s.WriteString(m.errLine())
 	return m.page(t.StageCredentials, t.CredentialsPrompt, s.String())
@@ -688,18 +706,23 @@ func (m *Model) backendView() string {
 		}
 		line := bar + mark + " " + name
 		pad := max(w-lipgloss.Width(line)-lipgloss.Width(state), 1)
-		s.WriteString(line + strings.Repeat(" ", pad) + state + "\n")
+		s.WriteString(line)
+		s.WriteString(strings.Repeat(" ", pad))
+		s.WriteString(state)
+		s.WriteString("\n")
 		desc := mutedStyle.Render(wrapText(info.Description.In(m.lang), w-4, w-4))
 		if detail != "" {
 			desc += "\n" + faintStyle.Render(wrapText(detail, w-4, w-4))
 		}
-		s.WriteString(indent.Render(desc) + "\n")
+		s.WriteString(indent.Render(desc))
+		s.WriteString("\n")
 		if i < len(m.probes)-1 {
 			s.WriteString("\n")
 		}
 	}
 	if !anyUsable {
-		s.WriteString("\n" + errorStyle.Render(t.NoBackend))
+		s.WriteString("\n")
+		s.WriteString(errorStyle.Render(t.NoBackend))
 	}
 	return m.page(t.StageBackend, t.ChooseBackend, strings.TrimRight(s.String(), "\n"))
 }
@@ -718,16 +741,23 @@ func (m *Model) doneView() string {
 		rows = append(rows, [2]string{t.KeyWired, t.WiredDone})
 	}
 	var s strings.Builder
-	s.WriteString(badgeOK.Render("✓ "+strings.ToUpper(t.InstallFinished)) + "\n\n")
+	s.WriteString(badgeOK.Render("✓ " + strings.ToUpper(t.InstallFinished)))
+	s.WriteString("\n\n")
 	s.WriteString(m.card(rows))
 	if m.outcome.Result != nil && len(m.outcome.Result.Notes) > 0 {
-		s.WriteString("\n\n" + sectionStyle.Render(t.Details) + "\n")
+		s.WriteString("\n\n")
+		s.WriteString(sectionStyle.Render(t.Details))
+		s.WriteString("\n")
 		w := m.textWidth() - 2
 		for _, n := range m.outcome.Result.Notes {
 			lines := strings.Split(wrapText(n.In(m.lang), w, m.panelInner()-2), "\n")
-			s.WriteString(okStyle.Render("✓ ") + mutedStyle.Render(lines[0]) + "\n")
+			s.WriteString(okStyle.Render("✓ "))
+			s.WriteString(mutedStyle.Render(lines[0]))
+			s.WriteString("\n")
 			for _, l := range lines[1:] {
-				s.WriteString("  " + mutedStyle.Render(l) + "\n")
+				s.WriteString("  ")
+				s.WriteString(mutedStyle.Render(l))
+				s.WriteString("\n")
 			}
 		}
 	}

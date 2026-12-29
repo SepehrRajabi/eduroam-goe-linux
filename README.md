@@ -2,7 +2,7 @@
 
 A modified Go port of the eduroam CAT Linux installer for the University of Göttingen
 (`eduroam-linux-University_Goettingen-University_of_Gottingen.py`), with a
-terminal UI built on [Bubble Tea](https://github.com/charmbracelet/bubbletea)
+terminal UI built on [Bubble Tea](https://github.com/charmbracelet/bubbletea) v2
 and pluggable network management backends.
 
 > [!CAUTION]

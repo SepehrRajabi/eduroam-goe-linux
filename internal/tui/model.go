@@ -26,9 +26,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/charmbracelet/bubbles/spinner"
-	"github.com/charmbracelet/bubbles/textinput"
-	tea "github.com/charmbracelet/bubbletea"
+	"charm.land/bubbles/v2/spinner"
+	"charm.land/bubbles/v2/textinput"
+	tea "charm.land/bubbletea/v2"
 
 	"github.com/SepehrRajabi/eduroam-goe-linux/internal/backend"
 	"github.com/SepehrRajabi/eduroam-goe-linux/internal/creds"
@@ -207,7 +207,7 @@ func (m *Model) t() *i18n.Strings { return i18n.Get(m.lang) }
 
 // Init implements tea.Model.
 func (m *Model) Init() tea.Cmd {
-	cmds := []tea.Cmd{m.spinner.Tick}
+	cmds := []tea.Cmd{m.spinner.Tick, tea.RequestBackgroundColor}
 	if m.chosen == nil {
 		p := m.p
 		cmds = append(cmds, func() tea.Msg {
@@ -330,9 +330,9 @@ func newInput(placeholder, value string, secret bool) textinput.Model {
 	ti.Placeholder = placeholder
 	ti.SetValue(value)
 	ti.CharLimit = 256
-	ti.Width = 36
+	ti.SetWidth(36)
 	ti.Prompt = ""
-	ti.PlaceholderStyle = mutedStyle
+	ti.SetStyles(inputStyles())
 	if secret {
 		ti.EchoMode = textinput.EchoPassword
 		ti.EchoCharacter = '•'
@@ -463,6 +463,13 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
 		return m, nil
+	case tea.BackgroundColorMsg:
+		setStyles(msg.IsDark())
+		m.spinner.Style = selectedStyle
+		for i := range m.inputs {
+			m.inputs[i].SetStyles(inputStyles())
+		}
+		return m, nil
 	case spinner.TickMsg:
 		var cmd tea.Cmd
 		m.spinner, cmd = m.spinner.Update(msg)
@@ -496,7 +503,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.step = stepDone
 		m.outcome = Outcome{Installed: true, Result: msg.res, Backend: m.chosen}
 		return m, nil
-	case tea.KeyMsg:
+	case tea.KeyPressMsg:
 		return m.handleKey(msg)
 	}
 	return m, m.updateInputs(msg)
@@ -511,15 +518,15 @@ func (m *Model) updateInputs(msg tea.Msg) tea.Cmd {
 	return cmd
 }
 
-func (m *Model) handleKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
-	if k.Type == tea.KeyCtrlC {
+func (m *Model) handleKey(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	if k.String() == "ctrl+c" {
 		if m.step == stepDone {
 			return m, tea.Quit
 		}
 		return m.abort()
 	}
 
-	if k.Type == tea.KeyCtrlL {
+	if k.String() == "ctrl+l" {
 		m.lang = m.lang.Next()
 		m.opts.Log.Printf("language: %s", m.lang)
 		return m, nil
@@ -557,7 +564,7 @@ func (m *Model) handleKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 
-	if k.Type == tea.KeyEsc {
+	if k.String() == "esc" {
 		m.confirmQuit = true
 		m.quitYes = false // default to the safe choice
 		return m, nil
@@ -567,14 +574,14 @@ func (m *Model) handleKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 	// first field), and backspace on screens without a text input.
 	if m.canGoBack() {
 		switch {
-		case k.Type == tea.KeyShiftTab && (m.step != stepCreds || m.focus == 0):
+		case k.String() == "shift+tab" && (m.step != stepCreds || m.focus == 0):
 			return m, m.back()
-		case k.Type == tea.KeyBackspace && len(m.inputs) == 0:
+		case k.String() == "backspace" && len(m.inputs) == 0:
 			return m, m.back()
 		}
 	}
 
-	if k.Type == tea.KeyCtrlR && (m.step == stepCreds || m.step == stepP12Pass) {
+	if k.String() == "ctrl+r" && (m.step == stepCreds || m.step == stepP12Pass) {
 		m.reveal = !m.reveal
 		m.applyReveal()
 		return m, nil
@@ -582,7 +589,7 @@ func (m *Model) handleKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 
 	switch m.step {
 	case stepIntro:
-		if k.Type == tea.KeyEnter {
+		if k.String() == "enter" {
 			return m, m.advance()
 		}
 	case stepConfirm, stepTerms, stepDirExists, stepPlaintext, stepWired:
@@ -592,7 +599,7 @@ func (m *Model) handleKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case stepCreds:
 		return m.handleCredsKey(k)
 	case stepP12File, stepP12Pass, stepP12User:
-		if k.Type == tea.KeyEnter && !m.busy {
+		if k.String() == "enter" && !m.busy {
 			return m.submitSingle()
 		}
 		if m.busy {
@@ -603,7 +610,7 @@ func (m *Model) handleKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-func (m *Model) handleYesNo(k tea.KeyMsg) (tea.Model, tea.Cmd) {
+func (m *Model) handleYesNo(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	switch strings.ToLower(k.String()) {
 	case "left", "right", "h", "l", "tab":
 		m.yes = !m.yes
@@ -626,7 +633,7 @@ func (m *Model) handleYesNo(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 	return m, m.advance()
 }
 
-func (m *Model) handleBackendKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
+func (m *Model) handleBackendKey(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if m.probes == nil {
 		return m, nil
 	}
@@ -658,7 +665,7 @@ func (m *Model) handleBackendKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-func (m *Model) handleCredsKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
+func (m *Model) handleCredsKey(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	switch k.String() {
 	case "tab", "down":
 		return m, m.focusInput((m.focus + 1) % len(m.inputs))

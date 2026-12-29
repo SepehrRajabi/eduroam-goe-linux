@@ -18,7 +18,7 @@ import (
 	"strings"
 	"testing"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 
 	"github.com/SepehrRajabi/eduroam-goe-linux/internal/backend/wpasupplicant"
 	"github.com/SepehrRajabi/eduroam-goe-linux/internal/i18n"
@@ -48,22 +48,22 @@ func TestPasswordMismatchWarning(t *testing.T) {
 	}
 	for _, c := range cases {
 		if c.typed == "\b" {
-			drive(m, tea.KeyMsg{Type: tea.KeyBackspace})
+			drive(m, tea.KeyPressMsg{Code: tea.KeyBackspace})
 		} else {
 			typeText(m, c.typed)
 		}
 		rep := m.inputs[fieldRepeat].Value()
-		if got := strings.Contains(m.View(), warning); got != c.warn {
+		if got := strings.Contains(m.render(), warning); got != c.warn {
 			t.Errorf("repeat %q: warning shown = %v, want %v", rep, got, c.warn)
 		}
 	}
-	t.Log("\n" + m.View())
+	t.Log("\n" + m.render())
 
 	// Editing the first password re-evaluates the warning.
 	drive(m, key("tab")) // username field (wraps around)
 	drive(m, key("tab")) // password field
 	typeText(m, "s")     // password "secrets" == repeat
-	if strings.Contains(m.View(), warning) {
+	if strings.Contains(m.render(), warning) {
 		t.Error("warning still shown after the passwords match")
 	}
 }

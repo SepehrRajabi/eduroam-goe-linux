@@ -19,7 +19,8 @@ import (
 	"strings"
 	"testing"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/SepehrRajabi/eduroam-goe-linux/internal/backend/wpasupplicant"
 	"github.com/SepehrRajabi/eduroam-goe-linux/internal/i18n"
@@ -33,28 +34,28 @@ func TestLanguageSwitch(t *testing.T) {
 	m := New(Options{Profile: profile.Default, Store: &store.Store{Dir: t.TempDir() + "/x"},
 		Backend: wpasupplicant.Backend{}, Lang: i18n.DE})
 	drive(m, tea.WindowSizeMsg{Width: 120, Height: 40})
-	ctrlL := tea.KeyMsg{Type: tea.KeyCtrlL}
+	ctrlL := tea.KeyPressMsg{Code: 'l', Mod: tea.ModCtrl}
 
-	v := m.View()
+	v := m.render()
 	for _, want := range []string{"Willkommen", "Universität Göttingen", "de:services:network_services:eduroam:start"} {
 		if !strings.Contains(v, want) {
 			t.Errorf("German intro is missing %q:\n%s", want, v)
 		}
 	}
-	if !footerHint.MatchString(v) || !strings.Contains(v, "English") {
+	if !footerHint.MatchString(ansi.Strip(v)) || !strings.Contains(v, "English") {
 		t.Errorf("German footer should offer English:\n%s", v)
 	}
 	t.Log("\n" + v)
 
 	drive(m, ctrlL)
-	v = m.View()
+	v = m.render()
 	if m.lang != i18n.EN || !strings.Contains(v, "Welcome") ||
-		!strings.Contains(v, "en:services:network_services:eduroam:start") || !regexp.MustCompile(`ctrl\+l\s+Deutsch`).MatchString(v) {
+		!strings.Contains(v, "en:services:network_services:eduroam:start") || !regexp.MustCompile(`ctrl\+l\s+Deutsch`).MatchString(ansi.Strip(v)) {
 		t.Fatalf("ctrl+l did not switch to English:\n%s", v)
 	}
 	// On an 80-column terminal (no sidebar) the URL still fits on one line.
 	drive(m, tea.WindowSizeMsg{Width: 80, Height: 30})
-	if v := m.View(); !strings.Contains(v, profile.Default.URL.In(i18n.EN)) {
+	if v := m.render(); !strings.Contains(v, profile.Default.URL.In(i18n.EN)) {
 		t.Errorf("URL is broken at 80 columns:\n%s", v)
 	}
 	drive(m, tea.WindowSizeMsg{Width: 120, Height: 40})
@@ -77,11 +78,11 @@ func TestLanguageSwitch(t *testing.T) {
 	drive(m, key("enter"))
 	drive(m, key("enter"))
 	drive(m, key("enter"))
-	if v := m.View(); !strings.Contains(v, "Fehler: Ihr Benutzername") {
+	if v := m.render(); !strings.Contains(v, "Fehler: Ihr Benutzername") {
 		t.Fatalf("expected German username error:\n%s", v)
 	}
 	drive(m, ctrlL)
-	if v := m.View(); !strings.Contains(v, "Error: Your username") {
+	if v := m.render(); !strings.Contains(v, "Error: Your username") {
 		t.Fatalf("error did not follow the language switch:\n%s", v)
 	}
 	if m.Outcome().Lang != i18n.EN {
@@ -115,13 +116,13 @@ func TestUsernameGuideLink(t *testing.T) {
 	deURL := "https://docs.gwdg.de/doku.php?id=de:services:network_services:eduroam:start#login_anmeldename"
 
 	m.hyperlinks = true
-	v := m.View()
-	if !strings.Contains(v, "\x1b]8;;"+enURL) || !strings.Contains(v, "Username format guide") {
+	v := m.render()
+	if !strings.Contains(v, "\x1b]8;;"+enURL) || !strings.Contains(ansi.Strip(v), "Username format guide") {
 		t.Errorf("expected an OSC 8 link to %s labelled 'Username format guide':\n%q", enURL, v)
 	}
-	drive(m, tea.KeyMsg{Type: tea.KeyCtrlL})
-	v = m.View()
-	if !strings.Contains(v, "\x1b]8;;"+deURL) || !strings.Contains(v, "Hinweise zum Format des Benutzernamens") {
+	drive(m, tea.KeyPressMsg{Code: 'l', Mod: tea.ModCtrl})
+	v = m.render()
+	if !strings.Contains(v, "\x1b]8;;"+deURL) || !strings.Contains(ansi.Strip(v), "Hinweise zum Format des Benutzernamens") {
 		t.Errorf("expected the German link:\n%q", v)
 	}
 
@@ -129,7 +130,7 @@ func TestUsernameGuideLink(t *testing.T) {
 	// line when the panel is wide enough).
 	m.hyperlinks = false
 	drive(m, tea.WindowSizeMsg{Width: 140, Height: 40})
-	v = m.View()
+	v = m.render()
 	if strings.Contains(v, "\x1b]8;;") || !strings.Contains(v, "eduroam:start#login_anmeldename") {
 		t.Errorf("expected a plain URL without OSC 8:\n%s", v)
 	}

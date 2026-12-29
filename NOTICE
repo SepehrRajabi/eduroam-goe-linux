@@ -104,7 +104,7 @@ THIRD-PARTY GO MODULES
 This program links against third-party Go modules distributed under their
 own licences (see go.mod), notably:
 
-  * github.com/charmbracelet/bubbletea, bubbles, lipgloss  (MIT)
+  * charm.land/bubbletea/v2, bubbles/v2, lipgloss/v2     (MIT)
   * github.com/godbus/dbus/v5                               (BSD-2-Clause)
   * software.sslmate.com/src/go-pkcs12                      (BSD-3-Clause)
   * github.com/spf13/cobra                                  (Apache-2.0)

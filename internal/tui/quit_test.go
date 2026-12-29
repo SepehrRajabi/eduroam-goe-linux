@@ -17,7 +17,7 @@ package tui
 import (
 	"testing"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 
 	"github.com/SepehrRajabi/eduroam-goe-linux/internal/backend/wpasupplicant"
 	"github.com/SepehrRajabi/eduroam-goe-linux/internal/profile"
@@ -27,9 +27,9 @@ import (
 func TestQuitDialogKeys(t *testing.T) {
 	m := New(Options{Profile: profile.Default, Store: &store.Store{Dir: t.TempDir() + "/x"},
 		Backend: wpasupplicant.Backend{}})
-	esc := tea.KeyMsg{Type: tea.KeyEsc}
-	right := tea.KeyMsg{Type: tea.KeyRight}
-	left := tea.KeyMsg{Type: tea.KeyLeft}
+	esc := tea.KeyPressMsg{Code: tea.KeyEsc}
+	right := tea.KeyPressMsg{Code: tea.KeyRight}
+	left := tea.KeyPressMsg{Code: tea.KeyLeft}
 
 	// Default selection is "Stay": enter closes the dialog.
 	drive(m, esc)

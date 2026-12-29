@@ -18,7 +18,7 @@ import (
 	"errors"
 	"testing"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 
 	"github.com/SepehrRajabi/eduroam-goe-linux/internal/backend"
 	"github.com/SepehrRajabi/eduroam-goe-linux/internal/backend/networkmanager"
@@ -29,8 +29,8 @@ import (
 )
 
 var (
-	shiftTab  = tea.KeyMsg{Type: tea.KeyShiftTab}
-	backspace = tea.KeyMsg{Type: tea.KeyBackspace}
+	shiftTab  = tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift}
+	backspace = tea.KeyPressMsg{Code: tea.KeyBackspace}
 )
 
 func newBackTestModel(t *testing.T) *Model {

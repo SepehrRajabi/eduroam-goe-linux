@@ -28,7 +28,7 @@ import (
 	"strings"
 	"time"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 	"github.com/spf13/cobra"
 
 	"github.com/SepehrRajabi/eduroam-goe-linux/internal/backend"
@@ -240,7 +240,7 @@ func run(ctx context.Context, stdout io.Writer, o options) error {
 		Log:      logger,
 		Lang:     o.lang,
 	})
-	if _, err := tea.NewProgram(m, tea.WithAltScreen()).Run(); err != nil {
+	if _, err := tea.NewProgram(m).Run(); err != nil {
 		return err
 	}
 	out := m.Outcome()
